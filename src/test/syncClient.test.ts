@@ -84,6 +84,25 @@ describe('connecting', () => {
     r.socket().serverOpen();
     expect(r.socket().sent[0]).toMatchObject({ t: 'hello', lastRevision: 7 });
   });
+
+  it('a resume whose local state is missing server records ADDS them instead of deleting them', () => {
+    // The mirror matches the server (a persisted resume), but the local state
+    // is missing records the server has. The client must add them to local
+    // state, NOT send deletes for them (the server would refuse).
+    const r = rig({ initial: { revision: 9, records: { [recordKey('project', 'a')]: '{"n":1}', [recordKey('project', 'b')]: '{"n":1}', [recordKey('project', 'c')]: '{"n":1}' } } });
+    // Local state only has 'a' and 'b' — 'c' is missing.
+    r.host.edit('project', 'a', { n: 1 });
+    r.host.edit('project', 'b', { n: 1 });
+    r.client.start();
+    const s = r.socket();
+    s.serverOpen();
+    s.serverSend({ t: 'ready', v: PROTOCOL_VERSION, revision: 9, you: YOU });
+    s.serverSend({ t: 'snapshot', revision: 9, records: [rec('project', 'a', { n: 1 }), rec('project', 'b', { n: 1 }), rec('project', 'c', { n: 1 })] });
+    // The missing record is added to local state.
+    expect(r.host.json('project', 'c')).toBe('{"n":1}');
+    // No commit is sent (nothing differs from the mirror).
+    expect(s.messages('commit')).toHaveLength(0);
+  });
 });
 
 describe('sending local edits', () => {

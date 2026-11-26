@@ -498,17 +498,23 @@ export class SyncClient {
       this.revision = revision;
       this.trace('state', { kind: 'snapshot-overwrite', revision, records: next.size });
     } else {
-      const puts: RecordPut[] = [];
-      const deletes: RecordDelete[] = [];
-      for (const [key, json] of next) {
-        if (this.mirror.get(key) !== json) puts.push({ ...splitRecordKey(key), json });
+      // Ensure the local state holds every server record. The mirror may
+      // already match the server (a persisted resume), in which case a
+      // diff-based apply would add nothing and the local state would stay
+      // missing records the server has — the client would then try to DELETE
+      // them and the server would refuse. Add the missing records; leave
+      // existing local records (including unsent edits) untouched so a stale
+      // re-sync still re-sends them.
+      const desired = this.o.host.readRecords();
+      const missing: RecordPut[] = [];
+      for (const r of records) {
+        if (!desired.has(recordKey(r.kind, r.id))) missing.push({ kind: r.kind, id: r.id, json: r.json });
       }
-      for (const key of this.mirror.keys()) if (!next.has(key)) deletes.push(splitRecordKey(key));
-      this.integrateRemote(puts, deletes);
+      if (missing.length > 0) this.o.host.applyRemote(missing, []);
       for (const [key, json] of next) this.setMirror(key, json);
       for (const key of [...this.mirror.keys()]) if (!next.has(key)) this.setMirror(key, null);
       this.revision = revision;
-      this.trace('state', { kind: 'snapshot', revision, records: next.size, changed: puts.length + deletes.length });
+      this.trace('state', { kind: 'snapshot', revision, records: next.size, changed: missing.length });
     }
     this.afterServerState();
   }
