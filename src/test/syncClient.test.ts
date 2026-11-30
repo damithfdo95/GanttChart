@@ -233,6 +233,39 @@ describe('remote changes', () => {
 });
 
 describe('server rejections', () => {
+  it('notificationAck records never enter the outgoing diff — the server refuses any client ack commit forever', () => {
+    // A phantom ack can be left in the local records by an account switch on
+    // this device (the mirror is per-device, the snapshot is per-account and
+    // carries only the user's OWN acks) or by a partially saved mirror. The
+    // server answers any ack commit with 'ack_requires_api', so a client that
+    // keeps diffing it would retry and fail FOREVER (the stuck error banner).
+    const r = rig();
+    const s = connect(r, [rec('project', 'a', 1)], 1);
+    // Phantom PUT: local records hold an ack the mirror does not know.
+    r.host.edit('notificationAck', 'na_ntf-1_2026-11-30T09:00_usr_1', { notificationId: 'ntf-1', occurrence: '2026-11-30T09:00', userId: 'usr_1', at: '2026-11-30T00:05:00.000Z' });
+    // An ordinary edit alongside it must still commit — WITHOUT the ack.
+    r.host.edit('project', 'a', 2);
+    r.client.notifyLocalChange();
+    debounce(r);
+    const commit = lastCommit(s);
+    expect(commit.puts.some((p) => p.kind === 'notificationAck')).toBe(false);
+    expect(commit.puts).toEqual([rec('project', 'a', 2)]);
+  });
+
+  it('a notificationAck the local state lost is never deleted by a commit either', () => {
+    // The mirror knows an ack the local records no longer carry (a stale
+    // mirror after a partial save): the DELETE must not be committed — the
+    // server refuses it the same way and the banner would never clear.
+    const r = rig();
+    const ack = rec('notificationAck', 'na_ntf-1_2026-11-30T09:00_usr_1', { notificationId: 'ntf-1', occurrence: '2026-11-30T09:00', userId: 'usr_1', at: '2026-11-30T00:05:00.000Z' });
+    const s = connect(r, [ack, rec('project', 'a', 1)], 1);
+    // The local app state drops the ack (e.g. its IndexedDB save raced).
+    r.host.remove('notificationAck', ack.id);
+    r.client.notifyLocalChange();
+    debounce(r);
+    expect(s.messages('commit')).toHaveLength(0);
+  });
+
   it('conflict: loads the shared versions, tells the user, and re-sends the rest on the new base', () => {
     const r = rig();
     const s = connect(r, [rec('project', 'a', 1), rec('project', 'b', 1)], 1);

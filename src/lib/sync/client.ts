@@ -126,6 +126,18 @@ export interface SyncLogEvent {
  * a legitimate edit that must be sent.
  */
 const TIMESTAMPED_KINDS: ReadonlySet<string> = new Set(['project', 'report', 'topic', 'review']);
+
+/**
+ * Records only the server's own API may write. The sync channel never
+ * carries them FROM a client: the server refuses any such commit on
+ * principle (shared/notifications.ts — 'ack_requires_api'), so a phantom
+ * local copy (left behind by an account switch on this device, a stale
+ * mirror after a partial save, or a record the server has since pruned)
+ * would otherwise be retried and refused FOREVER — the "could not save a
+ * change" state that never clears. Acknowledgments reach the server only
+ * through its API, so skipping them here loses nothing.
+ */
+const SERVER_ONLY_KINDS: ReadonlySet<string> = new Set(['notificationAck']);
 /** How many superseded server versions per record are remembered for the stale-revert guard. */
 const SUPERSEDED_KEPT = 4;
 
@@ -655,6 +667,9 @@ export class SyncClient {
     const deletes: RecordDelete[] = [];
     const stale: RecordPut[] = [];
     for (const [key, rec] of desired) {
+      // Server-only records (e.g. notification acknowledgments) are never
+      // part of a client commit: the server would refuse it forever.
+      if (SERVER_ONLY_KINDS.has(rec.kind)) continue;
       const current = this.mirror.get(key);
       if (current === rec.json) continue;
       if (current !== undefined && this.isStaleRevert(key, rec.json, current)) {
@@ -664,7 +679,10 @@ export class SyncClient {
       puts.push(rec);
     }
     for (const key of this.mirror.keys()) {
-      if (!desired.has(key)) deletes.push(splitRecordKey(key));
+      if (desired.has(key)) continue;
+      const record = splitRecordKey(key);
+      if (SERVER_ONLY_KINDS.has(record.kind)) continue; // never deleted by a client either
+      deletes.push(record);
     }
     if (stale.length > 0) {
       // Local state holds an OLD copy of a record the server has since moved
