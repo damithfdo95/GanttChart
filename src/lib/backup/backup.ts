@@ -125,6 +125,18 @@ export type HistoryBackupParseResult =
   | { ok: true; data: HistoryBackupPayload['data'] }
   | { ok: false; error: 'invalid' };
 
+/**
+ * A revision snapshot as a history backup carries it: verbatim except the
+ * same device-local exclusions as the current state — JIRA/TestRail
+ * connections hold credentials, acknowledgments are per-person. Unlike
+ * backupReportsState, a revision is a historical record, so it is not
+ * re-normalized; only the exclusions are applied.
+ */
+function stripRevisionCredentials(reportsState: ReportsState): ReportsState {
+  const { jira: _jira, testrail: _testrail, ...settings } = reportsState.settings;
+  return { ...reportsState, settings, notificationAcks: [] };
+}
+
 export function createHistoryBackupPayload(
   appState: AppState,
   reportsState: ReportsState,
@@ -140,10 +152,20 @@ export function createHistoryBackupPayload(
       // Stage 8E: same acknowledgment rule as the full backup.
       reportsState: backupReportsState(reportsState),
       // Re-stamp the journal format version so the portable file round-trips
-      // through the strict parser (no browser internals involved).
+      // through the strict parser (no browser internals involved). Every
+      // embedded snapshot gets the same credential/ack exclusions as the
+      // current state: a revision recorded while a JIRA/TestRail connection
+      // existed would otherwise leak its token into the exported file.
       revisions: [...revisions]
         .sort((a, b) => a.revision - b.revision)
-        .map((entry) => ({ ...entry, schemaVersion: 1 })),
+        .map((entry) => ({
+          ...entry,
+          schemaVersion: 1,
+          snapshot: {
+            appState: entry.snapshot.appState,
+            reportsState: stripRevisionCredentials(entry.snapshot.reportsState),
+          },
+        })),
     },
   };
 }

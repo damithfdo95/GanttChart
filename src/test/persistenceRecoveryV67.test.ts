@@ -546,6 +546,18 @@ describe('clear-all tombstone (V6.7 §16–§17)', () => {
     expect(getWorkspaceRevision()).toBe(1);
   });
 
+  it('aborts without deleting anything when the workspace cannot be read (transient read failure)', async () => {
+    await bootWorkspace();
+    const { closeGanttChartDb } = await import('../lib/storage/db/repository');
+    closeGanttChartDb();
+    idb.failNextOpen = true; // the pre-clear read fails: the snapshot cannot be taken
+    const result = await clearAllLocalDataAsync();
+    expect(result).toBe('aborted');
+    expect(idb.hasDatabase(DB_NAME)).toBe(true); // nothing was deleted
+    expect(readClearAllTombstone()).toBeNull();
+    expect(getWorkspaceRevision()).toBe(1);
+  });
+
   it('writes the tombstone and a clear-all recovery snapshot', async () => {
     await bootWorkspace();
     await clearAllLocalDataAsync();

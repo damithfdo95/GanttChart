@@ -484,10 +484,13 @@ export async function loadWorkspaceFromIndexedDb(): Promise<WorkspaceLoadResult>
 export type ClearAllResult = 'cleared' | 'partial' | 'aborted';
 
 export async function clearAllLocalDataAsync(): Promise<ClearAllResult> {
-  // Recovery snapshot where practical (§16): the pre-clear workspace.
+  // Recovery snapshot where practical (§16): the pre-clear workspace. When
+  // the read itself fails, NOTHING is deleted (the documented contract): a
+  // transient read failure must not turn Clear All into unrecoverable loss.
   const read = await readWorkspaceFromDb().catch(() => null);
+  if (read === null) return 'aborted';
   let snapshotId: string | null = null;
-  if (read !== null) {
+  {
     const hasData = read.appState !== undefined || read.parts.core.settings !== undefined;
     const snapshot = createRecoverySnapshot(
       'clear-all',

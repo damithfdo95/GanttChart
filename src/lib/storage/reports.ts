@@ -444,6 +444,15 @@ function isQaInputsShape(v: unknown): v is QaInputs {
     Array.isArray(q.planningRows) &&
     q.planningRows.length > 0 &&
     q.planningRows.every((row: unknown) => isPlanningRow(row)) &&
+    // V7 fields: optional for pre-V7 payloads, but must be the right TYPE when
+    // present — normalizeQaInputs assumes dailyExecuted is an array, and a
+    // wrong-typed value would otherwise throw during normalization and cost
+    // the user the whole reports workspace instead of one dropped field.
+    // `null` counts as absent (it heals to a default in normalizeQaInputs, the
+    // same tolerance the shape always had for other optional fields).
+    (q.dailyExecuted === undefined || q.dailyExecuted === null || Array.isArray(q.dailyExecuted)) &&
+    (q.intervalEnabled === undefined || q.intervalEnabled === null || typeof q.intervalEnabled === 'boolean') &&
+    (q.dailyOvertimeMinutes === undefined || q.dailyOvertimeMinutes === null || isFiniteNumber(q.dailyOvertimeMinutes)) &&
     // Level 2 fields are optional so pre-V5 projects and backups stay valid.
     (q.casesPassed === undefined || isFiniteNumber(q.casesPassed)) &&
     (q.spoAssigned === undefined || isFiniteNumber(q.spoAssigned)) &&

@@ -51,6 +51,29 @@ describe('legacy entries (no provenance)', () => {
   });
 });
 
+describe('a wrong-typed dailyExecuted can never cost the workspace (shape guard)', () => {
+  it('normalizeQaInputs drops a non-array dailyExecuted instead of throwing, preserving the legacy-migration path', () => {
+    // A malformed record (null / a string) reaches normalization only when the
+    // shape check missed it; dropping the field must not take the whole
+    // reports workspace down with it (normalizeQaInputs used to throw on
+    // .filter of a non-array). The healed value is `undefined`, NOT `[]`: the
+    // load-time pipeline then runs the legacy-actuals migration, which derives
+    // entries from the cumulative fields — `[]` would zero casesCompleted
+    // through the Σ-entries sync.
+    for (const bad of [null, 'not-an-array', 42] as unknown[]) {
+      const state = normalizeQaInputs({ ...(DEMO_STATE as QaInputs), dailyExecuted: bad } as unknown as QaInputs);
+      expect(state.dailyExecuted).toBeUndefined();
+    }
+  });
+
+  it('a valid array is normalized exactly as before', () => {
+    const e = entry();
+    const state = normalizeQaInputs({ ...(DEMO_STATE as QaInputs), dailyExecuted: [e] });
+    expect(state.dailyExecuted).toHaveLength(1);
+    expect(state.dailyExecuted?.[0]).toEqual(e);
+  });
+});
+
 describe('manual save', () => {
   it('stamps manual provenance, updates the timestamp and keeps the counts', () => {
     const d = decideManualSave(null, entry(), NOW);

@@ -46,6 +46,28 @@ describe('the JIRA connection is device-local', () => {
     expect(parseBackupPayload(full).ok).toBe(true);
   });
 
+  it('is left out of every REVISION SNAPSHOT in a history backup (the leak was the retained journal)', () => {
+    // A revision recorded while the JIRA connection existed embeds a verbatim
+    // copy of the reports state — including the token. The exported history
+    // backup must strip it from every snapshot, exactly like the current state.
+    const revision = {
+      revision: 1,
+      committedAt: '2026-10-20T09:00:00.000Z',
+      reason: 'edit',
+      affectedProjectIds: [],
+      changeSummary: null,
+      integrityStatus: 'verified',
+      snapshot: { appState: DEMO_STATE, reportsState: withJira() },
+    } as Parameters<typeof createHistoryBackupPayload>[2][number];
+    const history = JSON.stringify(createHistoryBackupPayload(DEMO_STATE, defaultReportsState(), [revision]));
+    expect(history).not.toContain(SECRET);
+    expect(history).not.toContain('acme.atlassian.net');
+    // The revision itself survives, sanitized and still importable.
+    const parsed = JSON.parse(history) as { data: { revisions: { snapshot: { reportsState: ReportsState } }[] } };
+    expect(parsed.data.revisions).toHaveLength(1);
+    expect(parsed.data.revisions[0].snapshot.reportsState.settings).not.toHaveProperty('jira');
+  });
+
   it('a restore keeps the device connection and a file connection is ignored', () => {
     expect(sanitizeRestoredAccountLinks(withJira({ baseUrl: 'https://other.example.com', token: 'y' }), withJira(), null).settings.jira).toEqual(jira);
     expect(sanitizeRestoredAccountLinks(withJira(), defaultReportsState(), null).settings.jira).toBeUndefined();

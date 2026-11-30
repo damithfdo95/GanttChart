@@ -735,6 +735,7 @@
   "errors.dateRequired": "Enter a date",
   "errors.dateInvalid": "Enter a valid date (YYYY-MM-DD)",
   "errors.targetDateBeforeStart": "Target date must be on or after the start date",
+  "errors.planNoBusinessDay": "The plan must include at least one business day — the start or target date falls on a weekend or holiday, so move one of them to a working day.",
   "errors.lunchIncomplete": "Set both lunch start and end, or leave both empty",
   "errors.spoMin": "SPO assigned count must be 0 or greater",
   "errors.spoExceedsCompleted": "SPO assigned count cannot exceed completed cases",

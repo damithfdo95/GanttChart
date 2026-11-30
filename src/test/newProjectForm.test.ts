@@ -244,6 +244,38 @@ describe('target finish (§26.8, §6)', () => {
   });
 });
 
+describe('a plan with no business day can never be persisted (unloadable-workspace guard)', () => {
+  // 2026-11-28 is a Saturday, 2026-11-29 a Sunday: a start→target range over a
+  // weekend contains no business day, so buildPlanningRows would return [] and
+  // isAppState would reject the whole app state on the next load.
+  it('validation rejects a weekend-only range with a clear message', () => {
+    const v = validateNewProjectForm(acceptanceForm({ startDate: '2026-11-28', targetDate: '2026-11-29' }));
+    expect(v.isValid).toBe(false);
+    expect(v.errors.startDate).toBe('errors.planNoBusinessDay');
+  });
+
+  it('a start on a holiday with the target on the same day is rejected too', () => {
+    const v = validateNewProjectForm(acceptanceForm({ startDate: '2026-11-28', targetDate: '2026-11-28' }));
+    expect(v.isValid).toBe(false);
+    expect(v.errors.startDate).toBe('errors.planNoBusinessDay');
+  });
+
+  it('the canonical builder stays total: an impossible range still yields one row on the next business day', () => {
+    // Defense in depth for programmatic callers: the built inputs always
+    // satisfy the persisted shape (planningRows.length > 0).
+    const inputs = buildProjectInputsFromForm(acceptanceForm({ startDate: '2026-11-28', targetDate: '2026-11-29' }));
+    expect(inputs.planningRows).toHaveLength(1);
+    expect(inputs.planningRows[0]!.date).toBe('2026-11-30'); // Monday
+    expect(inputs.startDate).toBe('2026-11-28');
+  });
+
+  it('a legal range that starts on a weekend but reaches a business day is accepted unchanged', () => {
+    const v = validateNewProjectForm(acceptanceForm({ startDate: '2026-11-28', targetDate: '2026-12-01' }));
+    expect(v.isValid).toBe(true);
+    expect(v.inputs!.planningRows.map((r) => r.date)).toEqual(['2026-11-30', '2026-12-01']);
+  });
+});
+
 describe('multi-day projects (§26.9, §9)', () => {
   const multiDay = acceptanceForm({ targetDate: '2026-10-02' });
 

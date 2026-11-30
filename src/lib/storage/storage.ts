@@ -277,7 +277,16 @@ export function normalizeQaInputs<T extends QaInputs>(inputs: T): T {
     bugTickets: (inputs.bugTickets ?? []).filter(isBugTicket),
     testerDailyPerformance: (inputs.testerDailyPerformance ?? []).filter(isTesterDailyPerformance),
     testerDailyCaseSnapshots: (inputs.testerDailyCaseSnapshots ?? []).filter(isTesterTestRailCaseSnapshot),
-    dailyExecuted: inputs.dailyExecuted === undefined ? undefined : inputs.dailyExecuted.filter(isDailyExecutionEntry).map(normalizeEntryProvenance),
+    // V7: dailyExecuted is optional (pre-V7 data) but must be an array when
+    // present; a wrong-typed value is dropped rather than thrown on, so one
+    // malformed record can never cost the user the whole workspace. Dropped
+    // (not emptied): `undefined` keeps the legacy-actuals migration path,
+    // which derives entries from the cumulative fields and preserves totals —
+    // `[]` would zero casesCompleted/casesPassed through the Σ-entries sync.
+    dailyExecuted:
+      inputs.dailyExecuted === undefined || !Array.isArray(inputs.dailyExecuted)
+        ? undefined
+        : inputs.dailyExecuted.filter(isDailyExecutionEntry).map(normalizeEntryProvenance),
   };
 }
 

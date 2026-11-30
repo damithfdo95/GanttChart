@@ -132,6 +132,29 @@ export function buildPlanningRows(startDate: string, targetDate: string, testers
 }
 
 /**
+ * Totality guard for the persisted shape: the app state requires at least one
+ * planning row (isAppState rejects an empty plan and a zero-row project would
+ * make the whole workspace unloadable). When the form's range contains no
+ * business day (e.g. start and target both on the same weekend), seed the
+ * next business day after the start instead of producing an empty plan.
+ */
+function withAtLeastOnePlanningRow(rows: QaInputs['planningRows'], startDate: string, testers: number): QaInputs['planningRows'] {
+  if (rows.length > 0) return rows;
+  const start = parseDate(startDate);
+  if (start === null) return rows;
+  return [
+    {
+      id: generateId(),
+      date: formatDate(nextBusinessDayEpoch(start)),
+      plannedTesters: Math.max(1, testers),
+      absentTesters: 0,
+      nonWorkingDay: false,
+      note: '',
+    },
+  ];
+}
+
+/**
  * Build the canonical project inputs from a form. Assumes the form passed
  * validation (callers use validateNewProjectForm first); unparsable values
  * fall back to neutral defaults so the function stays total.
@@ -173,7 +196,7 @@ export function buildProjectInputsFromForm(form: NewProjectForm): QaInputs {
     startDate: form.startDate,
     targetCompletionDate: form.targetDate,
     targetCompletionTime: null,
-    planningRows: buildPlanningRows(form.startDate, form.targetDate, testers),
+    planningRows: withAtLeastOnePlanningRow(buildPlanningRows(form.startDate, form.targetDate, testers), form.startDate, testers),
   });
 }
 
@@ -224,6 +247,12 @@ export function validateNewProjectForm(form: NewProjectForm): NewProjectValidati
     const start = parseDate(form.startDate);
     const target = parseDate(form.targetDate);
     if (start !== null && target !== null && target < start) errors.targetDate = 'errors.targetDateBeforeStart';
+    // The range must contain at least one BUSINESS day: a plan with no rows
+    // cannot be persisted (isAppState rejects it), so it is refused here with
+    // a clear message instead of bricking the workspace on the next load.
+    if (start !== null && target !== null && buildPlanningRows(form.startDate, form.targetDate, 1).length === 0) {
+      errors.startDate = 'errors.planNoBusinessDay';
+    }
   }
 
   const inputs = buildProjectInputsFromForm(form);

@@ -735,6 +735,7 @@
   "errors.dateRequired": "日付を入力してください。",
   "errors.dateInvalid": "有効な日付を入力してください（YYYY-MM-DD）。",
   "errors.targetDateBeforeStart": "終了日は開始日以降にしてください。",
+  "errors.planNoBusinessDay": "計画には営業日が1日以上必要です。開始日または終了日が休日・週末なので、どちらかを営業日に変更してください。",
   "errors.lunchIncomplete": "昼休みの開始と終了の両方を入力するか、両方空にしてください。",
   "errors.spoMin": "SPO対応数は0以上で入力してください。",
   "errors.spoExceedsCompleted": "SPO対応数は完了数以下にしてください。",

@@ -467,7 +467,10 @@ export function NewProjectForm({ open, onClose, onCreated }: NewProjectFormProps
             type="button"
             className="btn"
             onClick={() => {
-              if (!validation.isValid) {
+              // The optional JIRA key is part of the gate too: otherwise an
+              // invalid key makes the button silently do nothing (the form
+              // itself is valid, so showErrors alone never reveals it).
+              if (!validation.isValid || jiraKeyInvalid) {
                 setShowErrors(true);
                 return;
               }
