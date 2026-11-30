@@ -21,6 +21,7 @@ import type {
   TestRailResultsRequest,
   TestRailRunProgress,
   TestRailRunRef,
+  TestRailStatusRow,
   TestRailSuiteRef,
   TestRailTestRow,
   TestRailUser,
@@ -58,6 +59,14 @@ export interface TestRailClient {
   getTestsForRun(runId: number): Promise<TestRailTestRow[]>;  /** All cases of a suite (get_cases, paged): the reusable case definitions
    * (title, priority, type). Used by the Test Management case import. */
   getCases(projectId: number, suiteId: number): Promise<TestRailCaseRow[]>;
+  /**
+   * All statuses of the instance (get_statuses): built-ins (1–5) plus the
+   * instance's custom statuses — the source for auto-detecting which custom
+   * id means "N/A". May be restricted on some self-hosted instances; the
+   * caller treats a failure as "no statuses" and falls back to the built-in
+   * mapping (or the SV's explicit override).
+   */
+  getStatuses(): Promise<TestRailStatusRow[]>;
   /** One suite (get_suite): reports the project it belongs to. */
   getSuite(suiteId: number): Promise<TestRailSuiteRef>;
   /**
@@ -149,6 +158,14 @@ interface RawCase {
   type?: unknown;
 }
 
+interface RawStatus {
+  id?: unknown;
+  name?: unknown;
+  is_untested?: unknown;
+  is_final?: unknown;
+  is_system?: unknown;
+}
+
 function num(v: unknown): number | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
@@ -225,6 +242,18 @@ function mapCase(raw: RawCase): TestRailCaseRow {
     title: typeof raw.title === 'string' ? raw.title : '',
     ...(nameOf(raw.priority) !== undefined ? { priorityName: nameOf(raw.priority) } : {}),
     ...(nameOf(raw.type) !== undefined ? { typeName: nameOf(raw.type) } : {}),
+  };
+}
+
+const boolOf = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+
+function mapStatus(raw: RawStatus): TestRailStatusRow {
+  return {
+    id: num(raw.id) ?? -1,
+    name: typeof raw.name === 'string' ? raw.name : '',
+    ...(boolOf(raw.is_untested) !== undefined ? { isUntested: boolOf(raw.is_untested) as boolean } : {}),
+    ...(boolOf(raw.is_final) !== undefined ? { isFinal: boolOf(raw.is_final) as boolean } : {}),
+    ...(boolOf(raw.is_system) !== undefined ? { isSystem: boolOf(raw.is_system) as boolean } : {}),
   };
 }
 
@@ -440,6 +469,18 @@ export function createTestRailClient(conn: TestRailConnection, fetchLike: FetchL
     },
 
     getCases: (projectId: number, suiteId: number) => fetchCases(projectId, suiteId),
+
+    getStatuses: async () => {
+      // get_statuses is a small unpaginated list; older servers answer with a
+      // bare array and some with an {statuses: []} envelope — accept both.
+      const raw = await doRequest<unknown>(api('get_statuses', {}), DEFAULT_TIMEOUT_MS);
+      const list = Array.isArray(raw)
+        ? (raw as RawStatus[])
+        : typeof raw === 'object' && raw !== null && Array.isArray((raw as { statuses?: unknown }).statuses)
+          ? ((raw as { statuses: RawStatus[] }).statuses)
+          : [];
+      return list.map(mapStatus);
+    },
 
     getSuite: (suiteId: number) => fetchSuite(suiteId),
 

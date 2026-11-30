@@ -587,7 +587,15 @@ export class SyncClient {
 
   private onReject(msg: Extract<ServerMessage, { t: 'reject' }>): void {
     if (this.inflight === null || this.inflight.id !== msg.id) return;
-    this.trace('reject', { id: msg.id, reason: msg.reason, revision: msg.revision, conflicts: msg.conflicts.map((c) => `${c.kind}:${c.id}`) });
+    // The rule code (msg.message) is included so a refused change can be
+    // diagnosed from the console trail (window.__gcSyncLog) without a rebuild.
+    this.trace('reject', {
+      id: msg.id,
+      reason: msg.reason,
+      revision: msg.revision,
+      conflicts: msg.conflicts.map((c) => `${c.kind}:${c.id}`),
+      ...(msg.message !== undefined ? { message: msg.message } : {}),
+    });
     this.endCommit();
     switch (msg.reason) {
       case 'conflict': {

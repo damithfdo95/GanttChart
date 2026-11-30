@@ -165,14 +165,13 @@ describe('cards, empty states and wording', () => {
   const summary = dailyDetailedSummary({ date: '2026-10-25', projectId: P, scopes: [scope('scp_a', 420)], cases, events });
 
   for (const lang of ['en', 'ja'] as const) {
-    it(`[${lang}] shows events and unique cases separately, coverage in registered terms, the saved source, and the difference`, () => {
+    it(`[${lang}] shows events and unique cases separately, the scope total, the saved source, and the difference`, () => {
       const saved = entry();
       const html = renderToStaticMarkup(createElement(DetailedExecutionCard, { lang, summary, saved, comparison: compareDailyExecution({ savedDaily: saved, caseDerived: summary }) }));
-      for (const k of ['exec.detail.title', 'exec.detail.derived', 'exec.detail.unique', 'exec.detail.events', 'exec.detail.registered', 'exec.detail.scopeTotal', 'exec.detail.savedTitle', 'exec.detail.diffTitle', 'exec.source.testrail']) {
+      for (const k of ['exec.detail.title', 'exec.detail.derived', 'exec.detail.unique', 'exec.detail.events', 'exec.detail.scopeTotal', 'exec.detail.savedTitle', 'exec.detail.diffTitle', 'exec.source.testrail']) {
         expect(html).toContain(dict(lang)[k]?.replace(/'/g, '&#x27;') ?? '');
       }
       expect(html).toContain('150');
-      expect(html).toContain('184');
       expect(html).toContain('420');
       expect(html).not.toMatch(/150 \/ 420/);
     });
@@ -190,8 +189,6 @@ describe('cards, empty states and wording', () => {
   it('the English wording separates events from cases and never says "150 / 420"', () => {
     expect(dict('en')['exec.detail.events']).toBe('Execution Events');
     expect(dict('en')['exec.detail.unique']).toBe('Unique Cases Executed');
-    expect(dict('en')['exec.detail.coverageRegistered']).toBe('Detailed-case coverage: {registered} / {total} registered');
-    expect(dict('en')['exec.detail.coverageExecuted']).toContain('registered cases');
   });
 
   it('every new string exists in both languages', () => {
@@ -207,16 +204,16 @@ describe('export', () => {
   for (const lang of ['en', 'ja'] as const) {
     it(`[${lang}] one project row with the saved aggregate and one row per scope`, () => {
       const sheet = detailedDailyExecutionSheet(lang, [project], [scope('scp_a', 420)], [tcase('a'), tcase('b'), tcase('c')], events);
-      expect(sheet.headers).toHaveLength(22);
-      expect(sheet.headers[6]).toBe(dict(lang)['exec.detail.exportUnique']);
-      expect(sheet.headers[7]).toBe(dict(lang)['exec.detail.exportEvents']);
+      expect(sheet.headers).toHaveLength(21);
+      expect(sheet.headers[5]).toBe(dict(lang)['exec.detail.exportUnique']);
+      expect(sheet.headers[6]).toBe(dict(lang)['exec.detail.exportEvents']);
       expect(sheet.rows).toHaveLength(2);
       const row = sheet.rows[0] as (string | number | { kind: string; value: string })[];
       expect(row.slice(1, 2)).toEqual([P]);
-      expect(row.slice(4, 17)).toEqual([420, 3, 3, 4, 2, 0, 1, 0, 3, 1, 4, dict(lang)['exec.source.testrail'], 1]);
-      expect(row.slice(17, 19)).toEqual([dict(lang)['exec.rec.coverage.partial'], dict(lang)['exec.rec.state.difference']]);
+      expect(row.slice(4, 16)).toEqual([420, 3, 4, 2, 0, 1, 0, 3, 1, 4, dict(lang)['exec.source.testrail'], 1]);
+      expect(row.slice(16, 18)).toEqual([dict(lang)['exec.rec.coverage.partial'], dict(lang)['exec.rec.state.difference']]);
       expect((sheet.rows[1] as unknown[])[3]).toBe('scp_a');
-      expect((sheet.rows[1] as unknown[]).slice(14, 17)).toEqual(['', '', '']);
+      expect((sheet.rows[1] as unknown[]).slice(13, 16)).toEqual(['', '', '']);
     });
   }
 });

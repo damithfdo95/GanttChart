@@ -30,15 +30,16 @@ import { usePagedRows } from '../../lib/pagination/usePagedRows';
 import { PerformanceOverviewTab } from './PerformanceOverviewTab';
 import { PerTesterTab } from './PerTesterTab';
 import { UnlinkedTestersPanel } from './UnlinkedTestersPanel';
+import { AssignedCasesTab } from './AssignedCasesTab';
 
 type PeriodKind = PeriodSelector['kind'];
-type PerfTab = 'overview' | 'perTester' | 'unlinked' | 'data';
+type PerfTab = 'overview' | 'perTester' | 'assignedCases' | 'unlinked' | 'data';
 
 const MONTH_LABELS: string[] = [
   '01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12',
 ];
 
-const PERF_TABS: readonly PerfTab[] = ['overview', 'perTester', 'unlinked', 'data'];
+const PERF_TABS: readonly PerfTab[] = ['overview', 'perTester', 'assignedCases', 'unlinked', 'data'];
 
 function availableYears(projects: readonly ProjectRecord[], fallback: number): number[] {
   const years = new Set<number>([fallback]);
@@ -60,6 +61,8 @@ function availableYears(projects: readonly ProjectRecord[], fallback: number): n
  * existing evidence chain, organised into focused tabs:
  *  - Overview: team summary + aggregated per-tester table
  *  - Per-Tester: one tester's performance by day / week / month
+ *  - Assigned Cases: daily snapshots of each tester's TestRail-assigned
+ *    case states (Pass/Fail/N-A/Retest/Untested)
  *  - Unlinked Testers: confirm & merge recorded names that match no member
  *  - Data Management: daily execution entry + sync (SV)
  * Reads every project's tester daily records and bug tickets — including
@@ -296,6 +299,8 @@ export function PerformanceTab() {
         return 'performance.tabOverview';
       case 'perTester':
         return 'performance.tabPerTester';
+      case 'assignedCases':
+        return 'performance.tabAssignedCases';
       case 'unlinked':
         return 'performance.tabUnlinked';
       default:
@@ -435,6 +440,16 @@ export function PerformanceTab() {
           allTickets={allTickets}
           options={options}
           periodLabel={periodLabel}
+        />
+      ) : null}
+
+      {tab === 'assignedCases' ? (
+        <AssignedCasesTab
+          lang={lang}
+          projects={projects}
+          members={members}
+          projectScope={projectScope}
+          activeProjectId={reportsApi.state.activeProjectId}
         />
       ) : null}
 

@@ -29,7 +29,7 @@ import type { TestRailConnection } from '../../../shared/testrail';
 import { DEFAULT_REPORT_TEMPLATES } from '../reporting/template';
 import { DEFAULT_PROGRESS_RULES } from '../reporting/progress';
 import { hasRecoveryPayload, stashCorruptedRaw } from './corruption';
-import { isBlockingEvent, isBugTicket, isDailyActualSnapshot, isDailyTargetOverride, isIdentityResolutionAudit, isMilestone, isPlanningRow, isTesterDailyPerformance, normalizeQaInputs } from './storage';
+import { isBlockingEvent, isBugTicket, isDailyActualSnapshot, isDailyTargetOverride, isIdentityResolutionAudit, isMilestone, isPlanningRow, isTesterDailyPerformance, isTesterTestRailCaseSnapshot, normalizeQaInputs } from './storage';
 import { ensureProjectIds } from '../../domain/projects/migrations';
 import { migrateAssignmentsToMembers } from '../../domain/assignments';
 import { migrateAttendanceIdentity, migrateProjectBugTickets } from '../../domain/identityResolution';
@@ -461,7 +461,9 @@ function isQaInputsShape(v: unknown): v is QaInputs {
     // V6.6 fields are optional so pre-V6.6 projects and backups stay valid.
     (q.bugTickets === undefined || (Array.isArray(q.bugTickets) && q.bugTickets.every(isBugTicket))) &&
     (q.testerDailyPerformance === undefined ||
-      (Array.isArray(q.testerDailyPerformance) && q.testerDailyPerformance.every(isTesterDailyPerformance)))
+      (Array.isArray(q.testerDailyPerformance) && q.testerDailyPerformance.every(isTesterDailyPerformance))) &&
+    (q.testerDailyCaseSnapshots === undefined ||
+      (Array.isArray(q.testerDailyCaseSnapshots) && q.testerDailyCaseSnapshots.every(isTesterTestRailCaseSnapshot)))
   );
 }
 

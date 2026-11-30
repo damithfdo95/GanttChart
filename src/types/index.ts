@@ -187,6 +187,15 @@ export interface QaInputs extends MultiDayPlanningInputs {
    * Optional; normalized to [] on load/import.
    */
   testerDailyPerformance?: TesterDailyPerformance[];
+  /**
+   * Daily per-tester snapshots of TestRail ASSIGNED-CASE states (current
+   * Pass/Fail/N-A/Retest/Untested counts of each tester's assigned cases,
+   * per project). Unlike testerDailyPerformance (executions recorded that
+   * day), these capture the run's CURRENT state at capture time — TestRail
+   * cannot answer "what was the state yesterday", so one snapshot must be
+   * saved each day. Optional; normalized to [] on load/import.
+   */
+  testerDailyCaseSnapshots?: TesterTestRailCaseSnapshot[];
 }
 
 // ---- RCS member master & identity-based execution (V6.8) ----
@@ -511,6 +520,47 @@ export interface TesterDailyPerformance {
    * keep working through their testerName (legacy-compatible data).
    */
   memberId?: string;
+}
+
+/**
+ * One tester's TestRail ASSIGNED-CASE snapshot for one day and project.
+ * The Performance page's "Assigned Cases" evidence: how many of the tester's
+ * TestRail-assigned cases were Pass / Fail / N/A / Retest / Untested at
+ * capture time. Counted from get_tests (each test row is one run × case
+ * instance), grouped by assignedToId — only that tester's assigned cases
+ * are included; unassigned tests form one separate row.
+ *
+ * TestRail only exposes a run's CURRENT states, so history exists only
+ * because one snapshot is saved per day; a re-capture of the same day
+ * replaces it (idempotent, natural key: projectId + date + testrailUserId).
+ */
+export interface TesterTestRailCaseSnapshot {
+  id: string;
+  /** "YYYY-MM-DD" the snapshot was captured on. */
+  date: string;
+  /** Stable owning Project ID ("PRJ-001"). */
+  projectId: string;
+  /** Tester display name at capture time (or "Unassigned" bucket label). */
+  testerName: string;
+  /** TestRail user id of the assigned tester; null = the unassigned-tests bucket. */
+  testrailUserId: number | null;
+  /** Stable Team Member id when the tester's identity resolved (same rule as testerDailyPerformance). */
+  memberId?: string;
+  team?: string;
+  /** Total assigned cases (the sum of every status bucket). */
+  casesTotal: number;
+  casesPassed: number;
+  casesFailed: number;
+  casesNotApplicable: number;
+  casesRetest: number;
+  casesUntested: number;
+  casesBlocked: number;
+  /** Custom statuses that mapped to no known bucket. */
+  casesCustom: number;
+  /** The runs the counts were captured from (TestRail plan/run ids, never credentials). */
+  runIds: number[];
+  /** ISO timestamp of the capture. */
+  capturedAt: string;
 }
 
 export type QaFieldName = keyof QaInputs;
@@ -861,6 +911,13 @@ export interface ReportSettings {
    * the UI warns about that). Never part of the shared workspace.
    */
   testrail?: TestRailConnection;
+  /**
+   * TestRail custom status id that means "N/A" for the assigned-case
+   * snapshots (shared workspace setting — no credential, it describes the
+   * shared TestRail instance). Absent = auto-detect via get_statuses; used
+   * as the fallback when that endpoint is restricted.
+   */
+  testrailNotApplicableStatusId?: number;
   /**
    * Left-menu items the SV has hidden. Absent or empty = every screen the role allows is shown. Only screens the SV can see are
    * ever listed here; a Tester's own menu is never affected.

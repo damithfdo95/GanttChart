@@ -45,6 +45,7 @@ const EXECUTION_FIELDS: readonly (keyof AppState)[] = [
   'blockingEvents',
   'bugTickets',
   'testerDailyPerformance',
+  'testerDailyCaseSnapshots',
 ];
 
 /** AppState fields that represent PLANNING/schedule inputs. */

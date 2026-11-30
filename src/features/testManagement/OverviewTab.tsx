@@ -43,7 +43,6 @@ export function OverviewTab({ lang, project, onOpen }: { lang: Language; project
       <p className="link-help">{t(lang, 'tm.overview.sourceNote')}</p>
       <TotalsPanel lang={lang} totals={totals} completed={project.inputs.casesCompleted} />
       <h3>{t(lang, 'tm.overview.detailTitle')}</h3>
-      <p className="link-help">{t(lang, 'tm.overview.detailNote', { registered: totals.registered })}</p>
       <SummaryBlock lang={lang} summary={overview.total} />
       <div className="tenancy-table-wrap">
         <table className="tenancy-table">
@@ -53,7 +52,6 @@ export function OverviewTab({ lang, project, onOpen }: { lang: Language; project
               <th scope="col">{t(lang, 'tm.col.scope')}</th>
               <th scope="col">{t(lang, 'tm.col.testers')}</th>
               <th scope="col">{t(lang, 'tm.col.totalCases')}</th>
-              <th scope="col">{t(lang, 'tm.col.registered')}</th>
               <th scope="col">{t(lang, 'tm.sum.completed')}</th>
               <th scope="col">{t(lang, 'tm.col.coverage')}</th>
               <th scope="col">{t(lang, 'tm.sum.passRate')}</th>
@@ -71,10 +69,6 @@ export function OverviewTab({ lang, project, onOpen }: { lang: Language; project
                 </th>
                 <td>{people(scope) || '—'}</td>
                 <td>{totalOf(scope.id)?.total ?? '—'}</td>
-                <td>
-                  {summary.total}
-                  {totalOf(scope.id)?.overRegistered === true ? <span title={t(lang, 'tm.total.warnOverHint')}> ⚠</span> : null}
-                </td>
                 <td>{summary.completed}</td>
                 <td>{pct(detailedCoverage(summary.completed, summary.total))}</td>
                 <td>{pct(summary.passRate)}</td>

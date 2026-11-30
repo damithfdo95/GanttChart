@@ -364,7 +364,7 @@ function MeetingBoard({ initialSession, viewSwitch, langToggle }: { initialSessi
       )}
       {rows.some((r) => r.scopes.length > 0) ? <p className="link-help">{t(lang, 'mt.scopeNote')}</p> : null}
 
-      {detail === null ? null : <DetailPanel lang={lang} row={detail} evening={evening} projectName={projectName(detail.project)} people={peopleOf(detail.people)} onClose={() => setSelected(null)} />}
+      {detail === null ? null : <DetailPanel lang={lang} row={detail} projectName={projectName(detail.project)} people={peopleOf(detail.people)} onClose={() => setSelected(null)} />}
 
       <MeetingGantt lang={lang} today={today} rows={rows} evening={evening} names={(r) => peopleOf(r.people)} projectName={(r) => projectName(r.project)} onSelect={(id) => setSelected(id)} />
 
@@ -433,7 +433,7 @@ function useLanguage(): Language {
   return useAppStateCtx().state.language;
 }
 
-function DetailPanel({ lang, row, evening, projectName, people, onClose }: { lang: Language; row: MeetingProjectRow; evening: boolean; projectName: string; people: string; onClose: () => void }) {
+function DetailPanel({ lang, row, projectName, people, onClose }: { lang: Language; row: MeetingProjectRow; projectName: string; people: string; onClose: () => void }) {
   const issues = row.openIssues.slice(0, 5);
   const cells: Array<[TranslationKey, string]> = [
     ['mt.col.total', formatInteger(row.total, lang)],
@@ -471,11 +471,6 @@ function DetailPanel({ lang, row, evening, projectName, people, onClose }: { lan
         <strong>{t(lang, 'mt.detail.status')}:</strong> <MeetingRiskBadge lang={lang} risks={row.risks} />
       </p>
       <MeetingRiskList lang={lang} risks={row.risks} />
-      {evening || row.registered > 0 ? (
-        <p className="link-help">
-          {t(lang, 'mt.detail.registered')}: {formatInteger(row.registered, lang)} · {t(lang, 'mt.detail.coverageNote')}
-        </p>
-      ) : null}
     </aside>
   );
 }

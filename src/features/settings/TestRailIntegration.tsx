@@ -22,6 +22,7 @@ export function TestRailIntegration() {
   const lang = useAppStateCtx().state.language;
   const reports = useReportsStateCtx();
   const saved = reports.state.settings.testrail;
+  const savedNaId = reports.state.settings.testrailNotApplicableStatusId;
 
   // Collapsed by default: connections are configured once — the status hint
   // shows whether one exists without expanding anything.
@@ -35,6 +36,7 @@ export function TestRailIntegration() {
   });
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [naDraft, setNaDraft] = useState(savedNaId !== undefined ? String(savedNaId) : '');
 
   // The last key seen, so emptying the base URL (feature off) and typing it
   // again does not lose it.
@@ -168,6 +170,36 @@ export function TestRailIntegration() {
       </label>
       {problems.proxyUrl ? <p className="field-error" role="alert">{t(lang, isInsecureProxy(draft.proxyUrl) ? 'testrail.proxyInsecure' : 'testrail.proxyUrlInvalid')}</p> : null}
       <p className="dr-summary">{t(lang, 'testrail.proxyHint')}</p>
+
+      <label className="settings-field">
+        {t(lang, 'testrail.naStatusId')}
+        <input
+          className="input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="6"
+          value={naDraft}
+          onChange={(e) => {
+            const value = e.target.value.trim();
+            setNaDraft(value);
+            // Empty clears the override (auto-detect applies again); a valid
+            // custom id (≥ 6) is saved as the shared workspace setting.
+            if (value === '') {
+              if (reports.state.settings.testrailNotApplicableStatusId !== undefined) {
+                reports.updateSettings({ testrailNotApplicableStatusId: undefined });
+              }
+              return;
+            }
+            const id = Number(value);
+            if (Number.isInteger(id) && id >= 6) reports.updateSettings({ testrailNotApplicableStatusId: id });
+          }}
+        />
+      </label>
+      {naDraft !== '' && !(Number.isInteger(Number(naDraft)) && Number(naDraft) >= 6) ? (
+        <p className="field-error" role="alert">{t(lang, 'testrail.naStatusIdInvalid')}</p>
+      ) : null}
+      <p className="dr-summary">{t(lang, 'testrail.naStatusIdHint')}</p>
 
       <p className="dr-summary" role="note">
         {t(lang, 'testrail.warning')}

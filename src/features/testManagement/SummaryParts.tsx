@@ -15,10 +15,6 @@ export function SummaryBlock({ lang, summary }: { lang: Language; summary: CaseS
   return (
     <dl className="tm-summary" aria-label={t(lang, 'tm.sum.title')}>
       <div>
-        <dt>{t(lang, 'tm.sum.total')}</dt>
-        <dd>{summary.total}</dd>
-      </div>
-      <div>
         <dt>{t(lang, 'tm.sum.started')}</dt>
         <dd>{summary.started}</dd>
       </div>
@@ -56,10 +52,6 @@ export function TotalsPanel({ lang, totals, completed }: { lang: Language; total
           <dd>{totals.total}</dd>
         </div>
         <div>
-          <dt>{t(lang, 'tm.total.registered')}</dt>
-          <dd>{totals.registered}</dd>
-        </div>
-        <div>
           <dt>{t(lang, 'tm.total.completedAgg')}</dt>
           <dd>{completed}</dd>
         </div>
@@ -75,32 +67,6 @@ export function TotalsPanel({ lang, totals, completed }: { lang: Language; total
       <p className="link-help">{t(lang, 'tm.total.help')}</p>
       {totals.source === 'project' && totals.activeScopes > 0 ? <p className="link-help">{t(lang, 'tm.total.projectOwn', { total: totals.total })}</p> : null}
       {totals.source === 'scopes' && totals.scopesWithoutTotal > 0 ? <p className="link-help">{t(lang, 'tm.total.missing', { count: totals.scopesWithoutTotal })}</p> : null}
-      <RegisteredWarning lang={lang} totals={totals} />
-    </div>
-  );
-}
-
-/** "137 active Test Cases are registered, but Total Test Cases is set to 134." Words and a symbol, never colour alone. */
-export function RegisteredWarning({ lang, totals }: { lang: Language; totals: ProjectTotals }) {
-  if (!totals.overRegistered) return null;
-  return (
-    <div className="tm-warning" role="status">
-      {totals.source === 'project' ? (
-        <strong>
-          <span aria-hidden="true">⚠ </span>
-          {t(lang, 'tm.total.warnOver', { registered: totals.registered, total: totals.total })}
-        </strong>
-      ) : (
-        totals.scopes
-          .filter((r) => r.overRegistered)
-          .map((r) => (
-            <strong key={r.scope.id} className="tm-warning-line">
-              <span aria-hidden="true">⚠ </span>
-              {r.scope.name}: {t(lang, 'tm.total.warnOver', { registered: r.registered, total: r.total ?? 0 })}
-            </strong>
-          ))
-      )}
-      <span className="link-help"> {t(lang, 'tm.total.warnOverHint')}</span>
     </div>
   );
 }

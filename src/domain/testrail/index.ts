@@ -278,6 +278,36 @@ export function aggregateTestRailDay(
 }
 
 /**
+ * The member-resolution rule every TestRail lane applies (the JIRA reporter
+ * rule): 1) an ACTIVE external identity with provider 'testrail' and the
+ * TestRail user id (the SV's explicit link always wins); 2) a unique email
+ * match (lower-case compare). Returns a resolver over (testrailUserId,
+ * email) — shared by `linkTestRailMembers` and the assigned-case snapshot
+ * lane so both resolve identities identically.
+ */
+export function testrailMemberResolver(
+  members: readonly RcsMember[],
+  externalIdentities: readonly ExternalIdentity[] = [],
+): (testrailUserId: number, email?: string) => RcsMember | undefined {
+  const memberByEmail = new Map(
+    members.filter((m) => m.email !== undefined).map((m) => [(m.email as string).toLowerCase(), m] as const),
+  );
+  const memberByTestrailId = new Map(
+    externalIdentities
+      .filter((e) => e.active && e.provider === 'testrail')
+      .map((e) => [e.externalId, e.memberId] as const),
+  );
+  const memberById = new Map(members.map((m) => [m.id, m] as const));
+  return (testrailUserId, email) => {
+    // Rule 1: the SV's explicit link (external identity) always wins.
+    const linkedMemberId = memberByTestrailId.get(String(testrailUserId));
+    if (linkedMemberId !== undefined) return memberById.get(linkedMemberId);
+    // Rule 2: a unique email match.
+    return email !== undefined ? memberByEmail.get(email.toLowerCase()) : undefined;
+  };
+}
+
+/**
  * Link tester rows to Team Members. Resolution order (the JIRA reporter
  * rule): 1) an ACTIVE external identity with provider 'testrail' and the
  * row's TestRail user id (the SV's explicit link always wins); 2) a unique
@@ -292,24 +322,7 @@ export function linkTestRailMembers(
   externalIdentities: readonly ExternalIdentity[] = [],
 ): TestRailDayImport {
   const usersById = new Map(users.map((u) => [u.id, u] as const));
-  const memberByEmail = new Map(
-    members.filter((m) => m.email !== undefined).map((m) => [(m.email as string).toLowerCase(), m] as const),
-  );
-  // ACTIVE testrail identity links by TestRail user id (stringified — the
-  // ExternalIdentity.externalId is a string by design).
-  const memberByTestrailId = new Map(
-    externalIdentities
-      .filter((e) => e.active && e.provider === 'testrail')
-      .map((e) => [e.externalId, e.memberId] as const),
-  );
-  const memberById = new Map(members.map((m) => [m.id, m] as const));
-  const resolveMember = (testrailUserId: number, email: string | undefined): RcsMember | undefined => {
-    // Rule 1: the SV's explicit link (external identity) always wins.
-    const linkedMemberId = memberByTestrailId.get(String(testrailUserId));
-    if (linkedMemberId !== undefined) return memberById.get(linkedMemberId);
-    // Rule 2: a unique email match.
-    return email !== undefined ? memberByEmail.get(email.toLowerCase()) : undefined;
-  };
+  const resolveMember = testrailMemberResolver(members, externalIdentities);
   const byMember = new Map<string, TestRailTesterDay>();
   const unlinked: TestRailTesterDay[] = [];
   for (const row of day.testers) {

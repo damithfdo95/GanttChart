@@ -7,8 +7,6 @@ import type { DailyDetailedSummary, DailyExecutionComparison } from '../../domai
 import { resolveAdoptionConfirmation, type AdoptionReason, type Reconciliation } from '../../domain/executionReconciliation';
 import type { DailyExecutionEntry, Language } from '../../types';
 
-const pct = (v: number | null): string => (v === null ? '—' : `${Math.round(v * 100)}%`);
-
 /**
  * Detailed Case Execution of ONE date, derived from the immutable case history and shown BESIDE the saved daily aggregate. It is
  * a comparison only: nothing here writes the saved figures, switches their source or reconciles the two.
@@ -27,7 +25,7 @@ export interface ReconciliationProps {
   date: string;
 }
 
-function ReconciliationBlock({ lang, recon, summary, saved }: { lang: Language; recon: ReconciliationProps; summary: DailyDetailedSummary; saved: DailyExecutionEntry | null | undefined }) {
+function ReconciliationBlock({ lang, recon, saved }: { lang: Language; recon: ReconciliationProps; saved: DailyExecutionEntry | null | undefined }) {
   const r = recon.reconciliation;
   const [preview, setPreview] = useState<{ fingerprint: string } | null>(null);
   const [changed, setChanged] = useState(false);
@@ -36,7 +34,6 @@ function ReconciliationBlock({ lang, recon, summary, saved }: { lang: Language; 
   const stateKey = `exec.rec.state.${r.state}` as TranslationKey;
   const msgKey = (r.coverage === 'none' ? 'exec.rec.msg.none' : r.coverage === 'partial' ? 'exec.rec.msg.partial' : 'exec.rec.msg.complete') as TranslationKey;
   const blocking = r.reasons.filter((x: AdoptionReason) => x !== 'notPermitted' && x !== 'alreadyUpToDate');
-  const registeredMismatch = r.coverageReasons.includes('registeredMismatch') && summary.scopeTotalCases !== null;
   const open = (): void => {
     setChanged(false);
     setPreview({ fingerprint: recon.fingerprint });
@@ -86,11 +83,7 @@ function ReconciliationBlock({ lang, recon, summary, saved }: { lang: Language; 
         </p>
       ) : null}
       {!r.canAdopt && blocking.length > 0 && r.state !== 'notComparable' ? (
-        <p className="exec-help">
-          {registeredMismatch
-            ? t(lang, 'exec.rec.cannotRegistered', { registered: summary.registeredCases, total: summary.scopeTotalCases ?? 0 })
-            : t(lang, 'exec.rec.cannot', { reasons: blocking.map((x) => t(lang, `exec.rec.reason.${x}` as TranslationKey)).join(', ') })}
-        </p>
+        <p className="exec-help">{t(lang, 'exec.rec.cannot', { reasons: blocking.map((x) => t(lang, `exec.rec.reason.${x}` as TranslationKey)).join(', ') })}</p>
       ) : null}
       {r.canAdopt && preview === null ? (
         <button type="button" className="btn" onClick={open}>
@@ -164,18 +157,8 @@ export function DetailedExecutionCard({ lang, summary, saved, comparison, title,
             {status('fail', summary.failed)}
             {status('blocked', summary.blocked)}
             {status('inProgress', summary.inProgress)}
-            <MetricCard label={t(lang, 'exec.detail.registered')} value={formatInteger(summary.registeredCases, lang)} />
             <MetricCard label={t(lang, 'exec.detail.scopeTotal')} value={summary.scopeTotalCases === null ? '—' : formatInteger(summary.scopeTotalCases, lang)} />
           </div>
-          {summary.registeredCases > 0 ? (
-            <p className="exec-help">
-              {summary.scopeTotalCases === null
-                ? t(lang, 'exec.detail.coverageRegisteredNoTotal', { registered: summary.registeredCases })
-                : t(lang, 'exec.detail.coverageRegistered', { registered: summary.registeredCases, total: summary.scopeTotalCases })}
-              {' · '}
-              {t(lang, 'exec.detail.coverageExecuted', { executed: summary.executedRegisteredCases, registered: summary.registeredCases, pct: pct(summary.coverage.executedVsRegistered) })}
-            </p>
-          ) : null}
           {summary.manualEvents + summary.testrailEvents > 0 ? (
             <p className="exec-help">
               {t(lang, 'exec.detail.sources')}: {t(lang, 'exec.detail.sourceManual', { n: summary.manualEvents })} · {t(lang, 'exec.detail.sourceTestrail', { n: summary.testrailEvents })}
@@ -212,7 +195,7 @@ export function DetailedExecutionCard({ lang, summary, saved, comparison, title,
           ) : null}
         </div>
       )}
-      {recon === undefined ? null : <ReconciliationBlock lang={lang} recon={recon} summary={summary} saved={saved} />}
+      {recon === undefined ? null : <ReconciliationBlock lang={lang} recon={recon} saved={saved} />}
     </section>
   );
 }

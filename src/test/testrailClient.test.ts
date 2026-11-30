@@ -269,6 +269,26 @@ describe('TestRail client', () => {
     ]);
   });
 
+  it('getStatuses maps the status list (bare array and envelope)', async () => {
+    const raw = [
+      { id: 1, name: 'Passed', is_system: true, is_final: true, is_untested: false },
+      { id: 6, name: 'N/A', is_final: true },
+      { id: 7, name: 'Pending', is_untested: true },
+    ];
+    const bare = recordingFetch(() => response(200, raw));
+    const statuses = await createTestRailClient(CONN, bare.fetch).getStatuses();
+    expect(statuses).toEqual([
+      { id: 1, name: 'Passed', isUntested: false, isFinal: true, isSystem: true },
+      { id: 6, name: 'N/A', isFinal: true },
+      { id: 7, name: 'Pending', isUntested: true },
+    ]);
+    const enveloped = recordingFetch(() => response(200, { statuses: raw }));
+    const again = await createTestRailClient(CONN, enveloped.fetch).getStatuses();
+    expect(again).toEqual(statuses);
+    const empty = recordingFetch(() => response(200, null));
+    expect(await createTestRailClient(CONN, empty.fetch).getStatuses()).toEqual([]);
+  });
+
   it('normalizes result rows defensively (null status, null assignee)', async () => {
     const raw = [
       resultRow({ id: 5, test_id: 55, status_id: null, assignedto_id: null }),

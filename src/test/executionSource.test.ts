@@ -189,7 +189,7 @@ describe('source bar and history', () => {
       expect(html).toContain(dict(lang)[executionSourceLabelKey('testrail')]);
       expect(html).toContain('9001');
       expect(html).toContain(dict(lang)['exec.source.lastSynced']);
-      expect(html).toContain('184');
+      expect(html).toContain('150');
       expect(html).toContain('420');
       expect(renderToStaticMarkup(createElement(ExecutionSourceBar, { lang, entry: entry(), detailed: null }))).toContain(dict(lang)['exec.source.manual']);
       expect(renderToStaticMarkup(createElement(ExecutionSourceBar, { lang, entry: null, detailed: null }))).toContain(dict(lang)['exec.source.noEntry']);

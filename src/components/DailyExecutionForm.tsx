@@ -631,9 +631,9 @@ export function ExecutionSourceBar({ lang, entry, detailed }: { lang: Language; 
           ) : null}
         </>
       )}
-      {detailed !== null && detailed.registered > 0 ? (
+      {detailed !== null && detailed.executed > 0 ? (
         <span className="exec-help" title={t(lang, 'exec.source.detailedHint')}>
-          {t(lang, 'exec.source.detailed', { registered: detailed.registered, executed: detailed.executed, total: detailed.scopeTotal })}
+          {t(lang, 'exec.source.detailed', { executed: detailed.executed, total: detailed.scopeTotal })}
         </span>
       ) : null}
     </div>

@@ -18,7 +18,6 @@ import {
   newScope,
   newTestCase,
   parseBulkCases,
-  projectTotals,
   setCaseStatus,
   setScopeStatus,
   sortCases,
@@ -30,7 +29,7 @@ import {
   type TestCase,
   type TestScope,
 } from '../../domain/testManagement';
-import { RegisteredWarning, ScopeTotalInput } from './SummaryParts';
+import { ScopeTotalInput } from './SummaryParts';
 import { useBusinessToday, useTestManagement } from './useTestManagement';
 import { JiraImportDialog } from './JiraImportDialog';
 import { TestRailCaseImportDialog } from './TestRailCaseImportDialog';
@@ -259,7 +258,6 @@ function ScopesTab({ lang, project }: { lang: Language; project: ProjectRecord }
       </div>
       <p className="dr-summary">{t(lang, 'tm.scope.help')}</p>
       <p className="link-help">{t(lang, 'tm.total.help')}</p>
-      <RegisteredWarning lang={lang} totals={projectTotals(project, tm.scopes, tm.testCases)} />
       <Notice note={note} />
       {testRailImporting ? (
         <TestRailScopeImportDialog
@@ -325,7 +323,6 @@ function ScopesTab({ lang, project }: { lang: Language; project: ProjectRecord }
               <tr>
                 <th scope="col">{t(lang, 'tm.col.scope')}</th>
                 <th scope="col">{t(lang, 'tm.col.totalCases')}</th>
-                <th scope="col">{t(lang, 'tm.col.registered')}</th>
                 <th scope="col">{t(lang, 'tm.col.testers')}</th>
                 <th scope="col">{t(lang, 'tm.col.status')}</th>
                 <th scope="col">
@@ -335,7 +332,6 @@ function ScopesTab({ lang, project }: { lang: Language; project: ProjectRecord }
             </thead>
             <tbody>
               {scopes.map((scope) => {
-                const count = tm.testCases.filter((c) => c.scopeId === scope.id && c.status === 'active').length;
                 const mine = scopeAssignments(scope);
                 return (
                   <tr key={scope.id} className={scope.status === 'archived' ? 'tm-archived' : undefined}>
@@ -348,15 +344,6 @@ function ScopesTab({ lang, project }: { lang: Language; project: ProjectRecord }
                     </th>
                     <td>
                       <ScopeTotalInput lang={lang} value={scope.totalTestCases} label={`${t(lang, 'tm.total.input')}: ${scope.name}`} onCommit={(next) => setTotal(scope, next)} />
-                    </td>
-                    <td>
-                      {count}
-                      {scope.totalTestCases !== undefined && count > scope.totalTestCases ? (
-                        <div className="tm-warning" role="status">
-                          <span aria-hidden="true">⚠ </span>
-                          {t(lang, 'tm.total.warnOver', { registered: count, total: scope.totalTestCases })}
-                        </div>
-                      ) : null}
                     </td>
                     <td>
                       {mine.length === 0 && wholeProject.length === 0 ? <span>{t(lang, 'tm.empty.noTesters')}</span> : null}

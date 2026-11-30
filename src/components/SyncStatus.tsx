@@ -71,10 +71,16 @@ export function SyncBanners() {
     });
   };
 
-  // The server says WHY it refused a change (a short code). Known codes get a plain explanation; anything else stays generic.
+  // The server says WHY it refused a change (a short code). Known codes get a plain explanation; anything else
+  // (a newer server rule, an unmapped code) still shows its RAW code — the reason must never be invisible.
   const lastError = [...shared.notices].reverse().find((n) => n.kind === 'error');
   const reasonKey = lastError?.kind === 'error' ? (`shared.reject.${lastError.message}` as TranslationKey) : null;
-  const reasonText = reasonKey !== null && reasonKey in dictionaries.en ? t(lang, 'shared.banner.errorWhy', { reason: t(lang, reasonKey) }) : null;
+  const reasonText =
+    lastError === undefined
+      ? null
+      : t(lang, 'shared.banner.errorWhy', {
+          reason: reasonKey !== null && reasonKey in dictionaries.en ? t(lang, reasonKey) : lastError.message,
+        });
 
   return (
     <>

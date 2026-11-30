@@ -307,6 +307,10 @@ describe('server rejections', () => {
     s.serverSend({ t: 'reject', id: lastCommit(s).id, reason: 'invalid', revision: 1, conflicts: [], message: 'nope' });
     expect(r.host.status).toBe('error');
     expect(lastOf(r.host.notices)).toEqual({ kind: 'error', message: 'nope' });
+    // The console trail carries the server's rule code so a stuck change can
+    // be diagnosed from window.__gcSyncLog without a rebuild.
+    const rejectLog = [...r.logs].reverse().find((e) => e.event === 'reject');
+    expect(rejectLog?.detail).toMatchObject({ reason: 'invalid', message: 'nope' });
     r.timers.advance(9_000);
     expect(s.messages('commit')).toHaveLength(1);
     r.timers.advance(1_500);

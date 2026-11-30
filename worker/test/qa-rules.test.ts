@@ -210,6 +210,40 @@ describe('who may change what, and what may refer to what', () => {
     expect(commit('admin', [{ kind: 'project', id: 'p1', json: project([entry()]) }], [], { 'project:p1': project([]) })).toBeNull();
   });
 
+  it('TestRail assigned-case snapshots (a new inputs field) commit cleanly for an SV; a Tester changing them is refused as a plan change', () => {
+    // The Performance page saves one snapshot record per tester per day inside
+    // the project inputs; the server treats inputs as opaque except for the
+    // daily execution entries, so an SV's capture is an ordinary project edit.
+    const snapshot = {
+      id: 's1',
+      date: '2026-10-07',
+      projectId: 'PRJ-001',
+      testerName: 'Hana Sato',
+      testrailUserId: 5,
+      casesTotal: 4,
+      casesPassed: 1,
+      casesFailed: 1,
+      casesNotApplicable: 1,
+      casesRetest: 0,
+      casesUntested: 1,
+      casesBlocked: 0,
+      casesCustom: 0,
+      runIds: [9001],
+      capturedAt: NOW,
+    };
+    const withSnapshots = (snapshots: unknown[]): string => {
+      const parsed = JSON.parse(project([])) as { inputs: Record<string, unknown> };
+      parsed.inputs.testerDailyCaseSnapshots = snapshots;
+      return JSON.stringify(parsed);
+    };
+    const records = { 'project:p1': project([]) };
+    expect(commit('admin', [{ kind: 'project', id: 'p1', json: withSnapshots([snapshot]) }], [], records)).toBeNull();
+    expect(commit('admin', [{ kind: 'project', id: 'p1', json: withSnapshots([]) }], [], { 'project:p1': withSnapshots([snapshot]) })).toBeNull();
+    // A Tester's write-back never sends this field (the restricted write-back
+    // drops it), and the server would refuse it as a plan change if it did.
+    expect(commit('editor', [{ kind: 'project', id: 'p1', json: withSnapshots([snapshot]) }], [], records)).toBe('tester_project_plan');
+  });
+
   const assignment = (over: Record<string, unknown> = {}) => JSON.stringify({ id: 'a1', projectId: 'PRJ-001', userId: 'usr_x', testerName: 'Hana', startDate: '2026-10-01', active: true, ...over });
 
   it('an assignment of a Tester ACCOUNT can never be created through the sync channel, only by the server', () => {

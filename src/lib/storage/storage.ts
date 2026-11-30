@@ -11,6 +11,7 @@ import type {
   PlanningRow,
   QaInputs,
   TesterDailyPerformance,
+  TesterTestRailCaseSnapshot,
 } from '../../types';
 import { BLOCKING_CATEGORIES, BUG_SEVERITIES, BUG_STATUSES, PERFORMANCE_RECORD_SOURCES } from '../../types';
 import { formatDate, todayEpochDays } from '../dates/dates';
@@ -175,6 +176,32 @@ export function isTesterDailyPerformance(v: unknown): v is TesterDailyPerformanc
   );
 }
 
+/** Shape guard for persisted/imported TestRail assigned-case snapshots. */
+export function isTesterTestRailCaseSnapshot(v: unknown): v is TesterTestRailCaseSnapshot {
+  if (typeof v !== 'object' || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.id === 'string' &&
+    typeof r.date === 'string' &&
+    typeof r.projectId === 'string' &&
+    typeof r.testerName === 'string' &&
+    (r.testrailUserId === null || typeof r.testrailUserId === 'number') &&
+    (r.memberId === undefined || typeof r.memberId === 'string') &&
+    (r.team === undefined || typeof r.team === 'string') &&
+    isNonNegativeNumber(r.casesTotal) &&
+    isNonNegativeNumber(r.casesPassed) &&
+    isNonNegativeNumber(r.casesFailed) &&
+    isNonNegativeNumber(r.casesNotApplicable) &&
+    isNonNegativeNumber(r.casesRetest) &&
+    isNonNegativeNumber(r.casesUntested) &&
+    isNonNegativeNumber(r.casesBlocked) &&
+    isNonNegativeNumber(r.casesCustom) &&
+    Array.isArray(r.runIds) &&
+    r.runIds.every((x) => typeof x === 'number') &&
+    typeof r.capturedAt === 'string'
+  );
+}
+
 /** Shape guard for persisted/imported daily execution entries (V7). */
 export function isDailyExecutionEntry(v: unknown): v is DailyExecutionEntry {
   if (typeof v !== 'object' || v === null) return false;
@@ -249,6 +276,7 @@ export function normalizeQaInputs<T extends QaInputs>(inputs: T): T {
     milestones: inputs.milestones ?? defaultMilestones(),
     bugTickets: (inputs.bugTickets ?? []).filter(isBugTicket),
     testerDailyPerformance: (inputs.testerDailyPerformance ?? []).filter(isTesterDailyPerformance),
+    testerDailyCaseSnapshots: (inputs.testerDailyCaseSnapshots ?? []).filter(isTesterTestRailCaseSnapshot),
     dailyExecuted: inputs.dailyExecuted === undefined ? undefined : inputs.dailyExecuted.filter(isDailyExecutionEntry).map(normalizeEntryProvenance),
   };
 }
@@ -290,7 +318,9 @@ function validLevel2QaInputs(s: Record<string, unknown>): boolean {
     (s.milestones === undefined || (Array.isArray(s.milestones) && s.milestones.every(isMilestone))) &&
     (s.bugTickets === undefined || (Array.isArray(s.bugTickets) && s.bugTickets.every(isBugTicket))) &&
     (s.testerDailyPerformance === undefined ||
-      (Array.isArray(s.testerDailyPerformance) && s.testerDailyPerformance.every(isTesterDailyPerformance)))
+      (Array.isArray(s.testerDailyPerformance) && s.testerDailyPerformance.every(isTesterDailyPerformance))) &&
+    (s.testerDailyCaseSnapshots === undefined ||
+      (Array.isArray(s.testerDailyCaseSnapshots) && s.testerDailyCaseSnapshots.every(isTesterTestRailCaseSnapshot)))
   );
 }
 
@@ -400,6 +430,7 @@ export const DEMO_STATE: AppState = {
   milestones: defaultMilestones(),
   bugTickets: [],
   testerDailyPerformance: [],
+  testerDailyCaseSnapshots: [],
   dashboardView: 'operator',
   language: 'ja',
   projectNameEn: 'Login Regression Suite',

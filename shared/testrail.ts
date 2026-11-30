@@ -134,6 +134,42 @@ export interface TestRailTestRow {
 }
 
 /**
+ * One TestRail STATUS (get_statuses). Built-ins have ids 1–5 (Passed,
+ * Blocked, Untested, Retest, Failed); custom statuses have ids ≥ 6 and
+ * instance-defined names — which is how the instance's "N/A" status is
+ * recognized (auto-detected, with an SV override for restricted instances).
+ */
+export interface TestRailStatusRow {
+  id: number;
+  /** The status label exactly as TestRail shows it ("N/A", "Custom Status 1", …). */
+  name: string;
+  /** TestRail's is_untested flag: statuses that count as not-yet-run. */
+  isUntested?: boolean;
+  isFinal?: boolean;
+  isSystem?: boolean;
+}
+
+/** True when a status label means "not applicable" (n/a, N.A., Not Applicable…). */
+export function isNotApplicableStatusName(name: string): boolean {
+  const normalized = name.trim().toLowerCase().replace(/[^a-z]/g, '');
+  return normalized === 'na' || normalized === 'notapplicable';
+}
+
+/**
+ * The instance's N/A status id: the first CUSTOM status (id ≥ 6) whose
+ * label means "not applicable", or null when none exists. Built-in ids can
+ * never be N/A (they are TestRail's fixed Passed/Blocked/Untested/Retest/
+ * Failed).
+ */
+export function detectNotApplicableStatusId(statuses: readonly TestRailStatusRow[]): number | null {
+  for (const status of statuses) {
+    if (status.id <= 5) continue;
+    if (isNotApplicableStatusName(status.name)) return status.id;
+  }
+  return null;
+}
+
+/**
  * One test CASE of a suite (get_cases). Unlike a test row, a case is the
  * reusable definition: title, priority and type as TestRail stores them.
  * Used by the Test Management case import (Cases tab) so "Registered"
