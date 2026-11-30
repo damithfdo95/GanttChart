@@ -14,12 +14,12 @@
  *    and no other site can make the browser send it on a state-changing request.
  */
 
-import { normalizeEmail } from '../../../shared/tenancy';
+import { CLOSE_CODES, normalizeEmail } from '../../../shared/tenancy';
 import { parseEmailList } from '../principal';
 import { AuthError } from '../auth';
 import { hashPassword, MIN_PASSWORD_LENGTH, randomToken, validatePasswordPolicy, verifyPassword } from '../passwords';
-import { clearSessionCookie, readCookie, SESSION_COOKIE, SESSION_TTL_MS, sessionCookie, signSession, verifySession } from '../sessions';
-import { json, originAllowed, problem, type Ctx } from '../http';
+import { clearSessionCookie, readCookie, SESSION_COOKIE, SESSION_TTL_MS, sessionCookie, signSession, verifySession, type SessionClaims } from '../sessions';
+import { json, originAllowed, problem, roomFor, type Ctx } from '../http';
 import { logEvent } from '../log';
 import { PASSWORD_LOGIN_PATH } from '../../../shared/routes';
 
@@ -53,8 +53,17 @@ function secretOf(env: AuthEnvLike): string {
 /**
  * The unauthenticated auth routes (login, logout). Returns null when the path
  * is not one of ours, so the caller continues with the normal pipeline.
+ *
+ * `onSessionRevoked` is the Worker's hook for what a logout must do beyond the
+ * registry (closing the person's live WebSocket); it is best-effort and must
+ * never keep the logout itself from succeeding.
  */
-export async function authRoutes(request: Request, env: AuthEnvLike, registry: AuthRegistry): Promise<Response | null> {
+export async function authRoutes(
+  request: Request,
+  env: AuthEnvLike,
+  registry: AuthRegistry,
+  onSessionRevoked?: (claims: SessionClaims) => Promise<void>,
+): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   const method = request.method;
 
@@ -112,7 +121,20 @@ export async function authRoutes(request: Request, env: AuthEnvLike, registry: A
     const token = readCookie(request, SESSION_COOKIE);
     if (token !== null) {
       const claims = await verifySession(token, secretOf(env));
-      if (claims !== null) await registry.revokeSession(claims.sid);
+      if (claims !== null) {
+        await registry.revokeSession(claims.sid);
+        // Signing out must also end the person's live WebSocket: a passive
+        // socket would otherwise keep receiving workspace data until its
+        // token expires (the registry check only happens on the next message
+        // it sends).
+        if (onSessionRevoked !== undefined) {
+          try {
+            await onSessionRevoked(claims);
+          } catch {
+            // Best effort: the session is already revoked, the logout stands.
+          }
+        }
+      }
     }
     return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() });
   }
@@ -141,5 +163,14 @@ export async function changePasswordRoute(ctx: Ctx): Promise<Response | null> {
   const result = await ctx.registry.changeOwnPassword({ userId: p.userId, currentPassword, newPasswordHash: newHash });
   if (result !== 'ok') return problem(401, 'wrong_password');
   logEvent('info', 'password_changed', { userId: p.userId });
+  // The change revokes every session (a re-login follows); the person's live
+  // WebSocket must close too, or a passive socket would keep receiving
+  // workspace data until its token expires. Best effort: the password is
+  // already changed even if the room RPC fails.
+  try {
+    await roomFor(ctx, p).disconnectUser(p.tenantId, p.userId, CLOSE_CODES.accessRevoked, 'password changed');
+  } catch {
+    // bounded by the session re-check on the socket's next message
+  }
   return json({ ok: true });
 }

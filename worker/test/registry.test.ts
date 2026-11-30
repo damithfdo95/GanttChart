@@ -298,6 +298,41 @@ describe('deletion workflow', () => {
     expect(Object.keys(audit[0]).sort()).toEqual(['approved_at', 'approved_by_email', 'deleted_at', 'id', 'requested_at', 'requested_by_email', 'tenant_id', 'users_deleted']);
   });
 
+  it('deletion removes the sessions and credentials too: a surviving cookie cannot resurrect a re-created account', () => {
+    const { a } = requested();
+    const u = reg.listUsers(a.tenant.id).find((x) => x.email === 'u@example.com')!;
+    reg.setPassword({ userId: u.id, passwordHash: 'hash:pw-1234', mustChange: false, setBy: 'admin-a@example.com', now: now() });
+    const session = reg.createSession({ id: 'sess-zombie', userId: u.id, email: u.email, now: now(), ttlMs: 60_000 });
+    expect(reg.sessionValid(session.id, now())).toBe(true);
+
+    mustOk(reg.beginDeletion({ tenantId: a.tenant.id, approverEmail: SUPER[0], now: now() }));
+    mustOk(reg.finishDeletion({ tenantId: a.tenant.id, approverEmail: SUPER[0], requesterEmail: 'admin-a@example.com', now: now() }));
+
+    // The session row and the credential row are gone with their user.
+    expect(reg.sessionValid(session.id, now())).toBe(false);
+    expect(storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?`, u.id).one().n).toBe(0);
+
+    // Re-creating an account with the same email must NOT revive the old cookie:
+    // the session was bound to the deleted user id, and the new account has a new one.
+    const reborn = mustOk(reg.createTenantWithAdmin({ name: 'Reborn', adminEmail: 'u@example.com', managedDomains: MANAGED, reserved: SUPER, actorEmail: SUPER[0], now: now() }));
+    expect(reborn.admin.id).not.toBe(u.id);
+    expect(reg.sessionValid(session.id, now())).toBe(false);
+  });
+
+  it('a session whose user is gone is invalid even while unexpired (anti-resurrection rule)', () => {
+    const a = webTenant('A', 'admin-a@example.com');
+    const u = mustOk(addUser(a.tenant.id, 'u@example.com'));
+    const session = reg.createSession({ id: 'sess-orphan', userId: u.id, email: u.email, now: now(), ttlMs: 60_000 });
+    expect(reg.sessionValid(session.id, now())).toBe(true);
+    // (the registry has no single-user delete; deletion goes through finishDeletion,
+    // so simulate what any user removal ends with: the users row disappears)
+    storage.sql.exec(`DELETE FROM users WHERE id = ?`, u.id);
+    expect(reg.sessionValid(session.id, now())).toBe(false);
+    // A super-admin session (no user id) stays user-independent.
+    const superSession = reg.createSession({ id: 'sess-super', userId: null, email: 'super@example.com', now: now(), ttlMs: 60_000 });
+    expect(reg.sessionValid(superSession.id, now())).toBe(true);
+  });
+
   it('a retry after a half-finished deletion completes it (begin is idempotent for "deleting")', () => {
     const { a } = requested();
     mustOk(reg.beginDeletion({ tenantId: a.tenant.id, approverEmail: SUPER[0], now: now() }));

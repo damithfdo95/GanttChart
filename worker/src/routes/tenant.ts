@@ -546,9 +546,23 @@ export async function tenantRoutes(ctx: Ctx): Promise<Response | null> {
     const user = await ctx.registry.getUser(p.tenantId, passwordRoute[1]);
     if (user === null) return problem(404, 'not_found');
     if (user.status === 'disabled') return problem(409, 'user_disabled');
+    // The Owner SV's password is never set by another SV: whoever knows the
+    // new password would effectively become the Owner (ownership transfer,
+    // deletion request). A forgotten Owner password goes through the
+    // platform's Super Admin (`/api/super/.../password`), never a tenant SV.
+    if (user.isOwner) return problem(409, 'owner_protected');
     const hash = await hashPassword(password);
     await ctx.registry.setPassword({ userId: user.id, passwordHash: hash, mustChange: true, setBy: p.email });
     const revoked = await ctx.registry.revokeSessionsOfUser(user.id);
+    // A reset password also ends the person's live WebSocket (the same rule as
+    // a role or access change): a passive socket must not keep receiving
+    // workspace data on the old, now-reset credentials. Best effort: the
+    // password is set and the sessions revoked even if the room RPC fails.
+    try {
+      await roomFor(ctx, p).disconnectUser(p.tenantId, user.id, CLOSE_CODES.accessRevoked, 'password reset');
+    } catch {
+      // bounded by the session re-check on the socket's next message
+    }
     await ctx.registry.recordMemberEvent({ tenantId: p.tenantId, action: 'user.password_set', actor: actorOf(p), userId: user.id });
     return json({ ok: true, revokedSessions: revoked });
   }

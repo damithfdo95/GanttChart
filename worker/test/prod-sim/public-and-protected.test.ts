@@ -590,6 +590,155 @@ describe('SV-SET PASSWORDS: the SV gives a user their initial password', () => {
   });
 });
 
+describe('OWNER PROTECTION: the Owner SV\'s password is never set by another SV', () => {
+  it('a second SV cannot reset the Owner SV\'s password (workspace takeover), and the owner keeps signing in', async () => {
+    const ownerCookie = await svSession('Owner Guard QA');
+    // A second SV of the same workspace, with a working password of their own.
+    const second = await send('POST', '/api/tenant/users', { cookie: ownerCookie, body: { email: 'owner-guard.sv@rakuten.com', access: 'editor', role: 'sv' } });
+    expect(second.status).toBe(201);
+    const secondId = (second.json.user as { id: string }).id;
+    await send('POST', `/api/tenant/users/${secondId}/password`, { cookie: ownerCookie, body: { password: 'second-sv-1234' } });
+    const firstIn = await signIn('owner-guard.sv@rakuten.com', 'second-sv-1234');
+    expect(firstIn.status).toBe(200);
+    // Take over the initial password first: a member who owes a change is locked
+    // out of everything else (the forced-change gate) and could not even try.
+    await send('POST', '/api/auth/change-password', { cookie: firstIn.cookie ?? undefined, body: { currentPassword: 'second-sv-1234', newPassword: 'second-sv-own-5678' } });
+    const secondIn = await signIn('owner-guard.sv@rakuten.com', 'second-sv-own-5678');
+    expect(secondIn.status).toBe(200);
+
+    const list = await send('GET', '/api/tenant/users', { cookie: ownerCookie });
+    expect(list.status).toBe(200);
+    const users = (list.json.users ?? []) as { id: string; email: string; isOwner: boolean }[];
+    const owner = users.find((u) => u.isOwner);
+    expect(owner).toBeDefined();
+    expect(owner!.id).not.toBe(secondId);
+
+    // The second SV — with full users.manage rights — tries to reset the Owner's password.
+    const ownerEmail = owner!.email;
+    const takeover = await send('POST', `/api/tenant/users/${owner!.id}/password`, { cookie: secondIn.cookie ?? undefined, body: { password: 'takeover-password-9999' } });
+    expect(takeover.status).toBe(409);
+    expect(takeover.json).toMatchObject({ error: 'owner_protected' });
+
+    // The Owner's password still works; nothing changed.
+    const still = await signIn(ownerEmail, 'sv-initial-password-1234');
+    expect(still.status).toBe(200);
+  });
+});
+
+describe('FORCED PASSWORD CHANGE: the gate is on the server, not only in the browser', () => {
+  const wsHeaders = (cookie: string): Record<string, string> => ({
+    Origin: BASE,
+    Cookie: cookie,
+    Upgrade: 'websocket',
+    Connection: 'Upgrade',
+    'Sec-WebSocket-Version': '13',
+    'Sec-WebSocket-Key': btoa(crypto.randomUUID()),
+  });
+
+  it('a member who owes a password change can do nothing else — not even open the WebSocket', async () => {
+    const svCookie = await svSession('Forced QA');
+    const tester = await send('POST', '/api/tenant/users', { cookie: svCookie, body: { email: 'forced.tester@rakuten.com', access: 'editor', role: 'tester' } });
+    const testerId = (tester.json.user as { id: string }).id;
+    await send('POST', `/api/tenant/users/${testerId}/password`, { cookie: svCookie, body: { password: 'forced-initial-1234' } });
+    const in1 = await signIn('forced.tester@rakuten.com', 'forced-initial-1234');
+    expect(in1.status).toBe(200);
+
+    // whoami (the change screen's data source) still works and reports the flag.
+    const who = await send('GET', '/api/whoami', { cookie: in1.cookie ?? undefined });
+    expect(who.status).toBe(200);
+    expect(who.json).toMatchObject({ mustChangePassword: true });
+
+    // Every other API route is closed server-side...
+    const blocked = await send('GET', '/api/tenant/users', { cookie: in1.cookie ?? undefined });
+    expect(blocked.status).toBe(403);
+    expect(blocked.json).toMatchObject({ error: 'password_change_required' });
+    // ...and so is the live-sync WebSocket.
+    const ws = await exports.default.fetch(new Request(BASE + '/ws', { headers: wsHeaders(in1.cookie!) }));
+    expect(ws.status).toBe(403);
+    await ws.text();
+
+    // The change itself is allowed, and everything opens up again afterwards.
+    const changed = await send('POST', '/api/auth/change-password', { cookie: in1.cookie ?? undefined, body: { currentPassword: 'forced-initial-1234', newPassword: 'forced-own-5678' } });
+    expect(changed.status).toBe(200);
+    const in2 = await signIn('forced.tester@rakuten.com', 'forced-own-5678');
+    expect(in2.status).toBe(200);
+    // The WebSocket that was closed by the gate now opens (a Tester has data.read).
+    const reopened = await exports.default.fetch(new Request(BASE + '/ws', { headers: wsHeaders(in2.cookie!) }));
+    expect(reopened.status).toBe(101);
+    reopened.webSocket?.accept();
+    reopened.webSocket?.close(1000, 'test done');
+  });
+});
+
+describe('LIVE SOCKET HYGIENE: logout and password resets close the live WebSocket', () => {
+  const wsHeaders = (cookie: string): Record<string, string> => ({
+    Origin: BASE,
+    Cookie: cookie,
+    Upgrade: 'websocket',
+    Connection: 'Upgrade',
+    'Sec-WebSocket-Version': '13',
+    'Sec-WebSocket-Key': btoa(crypto.randomUUID()),
+  });
+
+  /** Open the live-sync WebSocket as a signed-in member and complete the handshake. */
+  async function openLiveWs(cookie: string) {
+    const res = await exports.default.fetch(new Request(BASE + '/ws', { headers: wsHeaders(cookie) }));
+    expect(res.status).toBe(101);
+    const ws = res.webSocket!;
+    ws.accept();
+    const queue: Record<string, unknown>[] = [];
+    const waiters: ((m: Record<string, unknown>) => void)[] = [];
+    ws.addEventListener('message', (event) => {
+      const m = JSON.parse(String(event.data)) as Record<string, unknown>;
+      const waiter = waiters.shift();
+      if (waiter !== undefined) waiter(m);
+      else queue.push(m);
+    });
+    const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+      ws.addEventListener('close', (e) => resolve({ code: e.code, reason: e.reason }));
+    });
+    const next = async (t: string) => {
+      const m = queue.length > 0 ? queue.shift()! : await new Promise<Record<string, unknown>>((r) => waiters.push(r));
+      expect(m.t).toBe(t);
+      return m;
+    };
+    ws.send(JSON.stringify({ t: 'hello', v: 1, clientId: `c-${crypto.randomUUID()}`, lastRevision: null }));
+    await next('ready');
+    await next('snapshot');
+    return { ws, next, closed };
+  }
+
+  it('logout closes the person\'s live socket: a passive socket must not keep receiving data', async () => {
+    const cookie = await svSession('Socket Logout QA');
+    const live = await openLiveWs(cookie);
+    const out = await send('POST', '/api/auth/logout', { cookie });
+    expect(out.status).toBe(200);
+    const closed = await live.closed;
+    expect(closed.code).toBe(4403);
+    expect(closed.reason).toBe('signed out');
+  });
+
+  it('an SV password reset closes the target\'s live socket', async () => {
+    const svCookie = await svSession('Socket Reset QA');
+    const tester = await send('POST', '/api/tenant/users', { cookie: svCookie, body: { email: 'sock.tester@rakuten.com', access: 'editor', role: 'tester' } });
+    const testerId = (tester.json.user as { id: string }).id;
+    await send('POST', `/api/tenant/users/${testerId}/password`, { cookie: svCookie, body: { password: 'sock-initial-1234' } });
+    // The Tester takes over the initial password first (otherwise the forced change keeps /ws closed).
+    const in1 = await signIn('sock.tester@rakuten.com', 'sock-initial-1234');
+    await send('POST', '/api/auth/change-password', { cookie: in1.cookie ?? undefined, body: { currentPassword: 'sock-initial-1234', newPassword: 'sock-own-5678' } });
+    const in2 = await signIn('sock.tester@rakuten.com', 'sock-own-5678');
+    expect(in2.status).toBe(200);
+    const live = await openLiveWs(in2.cookie!);
+
+    const reset = await send('POST', `/api/tenant/users/${testerId}/password`, { cookie: svCookie, body: { password: 'sock-second-5678' } });
+    expect(reset.status).toBe(200);
+    const closed = await live.closed;
+    expect(closed.code).toBe(4403);
+    expect(closed.reason).toBe('password reset');
+  });
+});
+
+
 describe('SESSION REVOCATION: a disable, access change or role change ends the person\'s live session', () => {
   /** Create a web tenant, an SV session, and a Tester with a working password + session. */
   async function svAndTester(tenantName: string, testerEmail: string): Promise<{ svCookie: string; testerId: string; memberId: string; testerCookie: string }> {

@@ -105,6 +105,53 @@ describe('connecting', () => {
   });
 });
 
+describe('linking a device to a workspace that already has data (snapshot merge)', () => {
+  it('a conflicting local record never overwrites the server: the shared version is adopted and the local copy is stashed', () => {
+    // A fresh device (no mirror) holds a local 'shared' record; the server
+    // already has its own version of the same record. The server version
+    // must win: nothing is pushed for it, the local copy lands in the stash
+    // and the conflict is reported.
+    const r = rig();
+    r.host.edit('project', 'shared', 'local-version');
+    r.host.edit('project', 'loc-1', 'L1');
+    r.client.start();
+    const s = r.socket();
+    s.serverOpen();
+    s.serverSend({ t: 'ready', v: PROTOCOL_VERSION, revision: 1, you: YOU });
+    s.serverSend({ t: 'snapshot', revision: 1, records: [rec('project', 'srv-1', 'S1'), rec('project', 'shared', 'server-version')] });
+    // The server version was adopted locally...
+    expect(r.host.json('project', 'shared')).toBe('"server-version"');
+    // ...the local copy was stashed (recoverable)...
+    expect(r.stash.some((e) => e.kind === 'project' && e.id === 'shared' && e.json === '"local-version"')).toBe(true);
+    // ...and the outgoing commit adds only the local-only record, never the conflicting one.
+    debounce(r);
+    const commit = lastCommit(s);
+    expect(commit.puts).toEqual([rec('project', 'loc-1', 'L1')]);
+    expect(commit.deletes).toEqual([]);
+  });
+
+  it('a genuinely pending edit on a server-unchanged record survives the snapshot and is still sent', () => {
+    // A persisted resume (the mirror matches the server) with an unsent
+    // local edit: the server still holds the version the client last knew,
+    // so the edit is NOT a conflict — it must be re-sent after the snapshot,
+    // exactly like an ordinary offline edit.
+    const r = rig({ initial: { revision: 4, records: { [recordKey('project', 'x')]: '"old"', [recordKey('project', 'y')]: '"y0"' } } });
+    r.host.edit('project', 'x', 'old'); // the base state...
+    r.host.edit('project', 'x', 'my-edit'); // ...plus a pending edit on top of it
+    r.host.edit('project', 'y', 'y0');
+    r.client.start();
+    const s = r.socket();
+    s.serverOpen();
+    s.serverSend({ t: 'ready', v: PROTOCOL_VERSION, revision: 4, you: YOU });
+    s.serverSend({ t: 'snapshot', revision: 4, records: [rec('project', 'x', 'old'), rec('project', 'y', 'y0')] });
+    expect(r.host.json('project', 'x')).toBe('"my-edit"'); // still there, not stashed
+    expect(r.stash).toEqual([]);
+    debounce(r);
+    const commit = lastCommit(s);
+    expect(commit.puts).toEqual([rec('project', 'x', 'my-edit')]);
+  });
+});
+
 describe('sending local edits', () => {
   let r: Rig;
   let s: FakeSocket;

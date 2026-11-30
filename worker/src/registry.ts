@@ -656,9 +656,18 @@ export class RegistryStore {
     return { id: input.id, user_id: input.userId, email: input.email, created_at: input.now, expires_at: expires };
   }
 
-  /** Is this session id still listed and unexpired? (Called on EVERY request via the token's sid.) */
+  /**
+   * Is this session id still listed, unexpired, AND still attached to a live
+   * user? (Called on EVERY request via the token's sid.) The user check is the
+   * anti-resurrection rule: a cookie that outlives its user (tenant deleted,
+   * account deleted) must never authenticate again — not even as a re-created
+   * account that happens to reuse the same email.
+   */
   sessionValid(id: string, now: string): boolean {
-    const row = this.storage.sql.exec<{ expires_at: string } & Record<string, string | number | null>>(`SELECT expires_at FROM sessions WHERE id = ?`, id).toArray()[0];
+    const row = this.storage.sql.exec<{ expires_at: string } & Record<string, string | number | null>>(
+      `SELECT s.expires_at FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ? AND (s.user_id IS NULL OR u.id IS NOT NULL)`,
+      id,
+    ).toArray()[0];
     return row !== undefined && Date.parse(row.expires_at) > Date.parse(now);
   }
 
@@ -1101,6 +1110,17 @@ export class RegistryStore {
     if (approver === null) return fail('invalid_email');
     return this.storage.transactionSync(() => {
       const count = this.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM users WHERE tenant_id = ?`, input.tenantId).one().n;
+      // Sessions and password rows must not outlive their users: a stale
+      // cookie or credential row must never attach to a re-created account
+      // that happens to reuse the same email. Sessions with no user id (minted
+      // by the Access login path before the account existed) are matched by
+      // email for the same reason.
+      this.storage.sql.exec(
+        `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?) OR email IN (SELECT email FROM users WHERE tenant_id = ?)`,
+        input.tenantId,
+        input.tenantId,
+      );
+      this.storage.sql.exec(`DELETE FROM credentials WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)`, input.tenantId);
       this.storage.sql.exec(`DELETE FROM users WHERE tenant_id = ?`, input.tenantId);
       this.storage.sql.exec(`DELETE FROM tenants WHERE id = ?`, input.tenantId);
       this.storage.sql.exec(

@@ -109,6 +109,14 @@ export async function superRoutes(ctx: Ctx): Promise<Response | null> {
     const hash = await hashPassword(password);
     await ctx.registry.setPassword({ userId: user.id, passwordHash: hash, mustChange: true, setBy: actor });
     const revoked = await ctx.registry.revokeSessionsOfUser(user.id);
+    // A platform reset also ends the person's live WebSocket (the same rule as
+    // the tenant route): a passive socket must not keep receiving data.
+    try {
+      await ctx.env.WORKSPACE.getByName(tenantId).disconnectUser(tenantId, user.id, CLOSE_CODES.accessRevoked, 'password reset');
+    } catch {
+      // Best effort: the password is set and the sessions are revoked; the
+      // socket is still bounded by the registry re-check on its next message.
+    }
     await ctx.registry.recordMemberEvent({ tenantId, action: 'user.password_set', actor: { userId: null, email: actor, role: 'super_admin' }, userId: user.id });
     return json({ ok: true, revokedSessions: revoked });
   }

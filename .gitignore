@@ -35,3 +35,6 @@ id_ed25519*
 secrets/
 sbom.cdx.json
 *.cdx.json
+
+# Deepwork session state (progress files only)
+.slim/deepwork/

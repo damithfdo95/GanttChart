@@ -33,7 +33,7 @@ import {
   WorkspaceRoom,
 } from './workspaceRoom';
 import { RegistryRoom } from './registryRoom';
-import { emailDomain, type DenyReason } from '../../shared/tenancy';
+import { emailDomain, CLOSE_CODES, type DenyReason } from '../../shared/tenancy';
 import { forgedTenant, json, member, need, originAllowed, problem, roomFor, SECURITY_HEADERS, type Ctx } from './http';
 import { logEvent, newRequestId, safeError, withRequestId } from './log';
 import { randomToken } from './passwords';
@@ -89,7 +89,15 @@ async function route(request: Request, env: Env): Promise<Response> {
   const registry = env.REGISTRY.getByName(REGISTRY_NAME);
 
   // The sign-in / sign-out routes are the ONLY unauthenticated API routes.
-  const auth = await authRoutes(request, env, registry);
+  // On logout, the person's live WebSocket is closed with the session (a
+  // passive socket would otherwise keep receiving data until its token
+  // expires — the registry re-check happens only on the next message).
+  const auth = await authRoutes(request, env, registry, async (claims) => {
+    if (claims.sub === null) return; // the Super Admin has no workspace
+    const resolved = await resolvePrincipal(claims.email, parseEmailList(env.SUPER_ADMIN_EMAILS), (email) => registry.authenticate(email));
+    if (!resolved.ok || resolved.principal.kind !== 'member') return;
+    await env.WORKSPACE.getByName(resolved.principal.tenantId).disconnectUser(resolved.principal.tenantId, resolved.principal.userId, CLOSE_CODES.accessRevoked, 'signed out');
+  });
   if (auth !== null) return auth;
 
   // 1. origin / CSRF
@@ -121,6 +129,19 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   // 4. a browser may not name a tenant
   if (ctx.principal.kind === 'member' && forgedTenant(ctx, undefined)) return problem(403, 'tenant_mismatch');
+
+  // A member whose password was set by an SV must change it first. Everything
+  // except the change flow itself is refused — including the WebSocket: the
+  // forced-change flag is a server-side gate, not a browser nicety. (whoami
+  // reports the flag; change-password performs the change.)
+  if (
+    ctx.principal.kind === 'member' &&
+    path !== '/api/whoami' &&
+    path !== '/api/auth/change-password' &&
+    (await ctx.registry.mustChangePassword(ctx.principal.userId))
+  ) {
+    return problem(403, 'password_change_required');
+  }
 
   if (path === '/ws') return openSocket(ctx);
   if (path === '/api/whoami' && method === 'GET') return whoami(ctx);

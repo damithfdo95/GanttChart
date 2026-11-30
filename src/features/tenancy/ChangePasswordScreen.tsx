@@ -1,10 +1,12 @@
 /**
  * The forced password change: shown when the SV-set initial password is still
- * in place. The person cannot use the app until they choose their own.
+ * in place. The person cannot use the app until they choose their own (the
+ * gate is enforced server-side, on every route and the WebSocket).
  *
  * It posts to /api/auth/change-password with the current (initial) password and
- * the new one. On success the session is refreshed (the Worker revoked the
- * other sessions, not this one) and the app reloads.
+ * the new one. On success every session is revoked (including this one), so
+ * the app reloads to the sign-in page and the person signs in with the new
+ * password.
  */
 
 import { useState } from 'react';

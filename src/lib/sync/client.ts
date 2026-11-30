@@ -510,23 +510,40 @@ export class SyncClient {
       this.revision = revision;
       this.trace('state', { kind: 'snapshot-overwrite', revision, records: next.size });
     } else {
-      // Ensure the local state holds every server record. The mirror may
-      // already match the server (a persisted resume), in which case a
-      // diff-based apply would add nothing and the local state would stay
-      // missing records the server has — the client would then try to DELETE
-      // them and the server would refuse. Add the missing records; leave
-      // existing local records (including unsent edits) untouched so a stale
-      // re-sync still re-sends them.
+      // Reconcile the LOCAL state with the server snapshot. Comparing the
+      // mirror (as an earlier version did) misses the case where the local
+      // state lost records the mirror still knows (a storage restore gone
+      // wrong): those records would never be re-added and the client would
+      // then try to DELETE them and the server would refuse. Comparing the
+      // local state instead covers every case:
+      //   - local lacks a server record -> add it (the storage-recovery case);
+      //   - both sides hold the record with different content AND the server
+      //     version differs from what this client last knew -> the shared
+      //     version wins (the lost local copy is stashed) — the same rule as
+      //     a live change, so linking a device never overwrites the server;
+      //   - the local copy is a genuinely pending edit on top of an unchanged
+      //     server version (server === last known) -> keep it: the outgoing
+      //     diff still sends it after the snapshot.
       const desired = this.o.host.readRecords();
-      const missing: RecordPut[] = [];
+      const add: RecordPut[] = [];
+      const merge: RecordPut[] = [];
       for (const r of records) {
-        if (!desired.has(recordKey(r.kind, r.id))) missing.push({ kind: r.kind, id: r.id, json: r.json });
+        const key = recordKey(r.kind, r.id);
+        const local = desired.get(key)?.json ?? null;
+        if (local === r.json) continue; // both sides agree
+        if (local === null) {
+          add.push({ kind: r.kind, id: r.id, json: r.json });
+          continue;
+        }
+        const known = this.mirror.get(key) ?? null;
+        if (known !== r.json) merge.push({ kind: r.kind, id: r.id, json: r.json });
       }
-      if (missing.length > 0) this.o.host.applyRemote(missing, []);
+      if (add.length > 0) this.o.host.applyRemote(add, []);
+      if (merge.length > 0) this.integrateRemote(merge, []);
       for (const [key, json] of next) this.setMirror(key, json);
       for (const key of [...this.mirror.keys()]) if (!next.has(key)) this.setMirror(key, null);
       this.revision = revision;
-      this.trace('state', { kind: 'snapshot', revision, records: next.size, changed: missing.length });
+      this.trace('state', { kind: 'snapshot', revision, records: next.size, changed: add.length + merge.length });
     }
     this.afterServerState();
   }
