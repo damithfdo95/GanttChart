@@ -293,6 +293,7 @@ The member master (stable identities behind all records):
 - Click any row for a **read-only preview** of what changed.
 - **Restore Revision #n** asks for confirmation, then creates a **new** revision whose state equals that point in time. Nothing is deleted — newer history is kept.
 - **Export history backup** downloads the retained journal plus the current state.
+- **Import history backup** replaces the current state and the retained revision history with a file exported from another device, in one all-or-nothing step: the current data is backed up to a download first, the file is strictly validated, and login-account associations in the file are never trusted (the workspace's own links always win). Nothing is written when the file is invalid.
 - The latest 50 revisions are retained locally; integrity is shown as a card (Verified / Warning / Unavailable).
 
 ---

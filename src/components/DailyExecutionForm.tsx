@@ -95,6 +95,14 @@ export function DailyExecutionForm({ lang, date: controlledDate, onDateChange, t
     setForm(seed(date, existing, state.startTime, state.currentTesters, mode, allEntries));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, existing, mode, allEntries]);
+  // The defaults track the INPUT panel: when the plan's start time or tester
+  // count changes while an UNRECORDED day is open, refresh just those defaults
+  // (a recorded day's window is that day's actuals; status counts are never
+  // touched — an in-progress edit is never discarded).
+  useEffect(() => {
+    if (existing !== null) return;
+    setForm((prev) => ({ ...prev, startTime: state.startTime, testers: state.currentTesters }));
+  }, [state.startTime, state.currentTesters, existing]);
 
   // In TOTAL mode the status fields hold running totals; this is what the
   // day's entry will actually record (derived — a total below the previous

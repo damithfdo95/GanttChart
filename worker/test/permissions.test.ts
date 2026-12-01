@@ -126,7 +126,7 @@ describe('resolving a verified email', () => {
   const tenant: TenantRow = { id: 'ten_a', name: 'A', storage_mode: 'web', status: 'active', created_at: '', updated_at: '', deletion_requested_at: null, deletion_requested_by: null, owner_user_id: 'usr_a' };
   const user = (over: Partial<UserRow>): UserRow => ({ id: 'usr_a', email: 'a@example.com', tenant_id: 'ten_a', role: 'user', access: 'editor', status: 'active', created_at: '', updated_at: '', created_by: null, last_login_at: null, display_name: null, ...over });
   const supers = ['super@example.com'];
-  const registryThatKnows = (u: UserRow | null, t: TenantRow = tenant) => async (): Promise<AuthResult> => (u === null ? { allowed: false, reason: 'unregistered' } : { allowed: true, user: u, tenant: t });
+  const registryThatKnows = (u: UserRow | null, t: TenantRow = tenant) => async (): Promise<AuthResult> => (u === null ? { allowed: false, reason: 'unregistered' } : { allowed: true, user: u, tenant: t, mustChangePassword: false });
 
   it('parses the Super Admin list from configuration', () => {
     expect(parseEmailList(' Super@Example.com, other@example.com;  third@example.com garbage')).toEqual(['super@example.com', 'other@example.com', 'third@example.com']);

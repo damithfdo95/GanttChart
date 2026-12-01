@@ -38,6 +38,7 @@ import { buildXlsx, type XlsxSheet } from '../../lib/export/xlsx';
 import { toCsv, csvValueFromCell } from '../../lib/export/csv';
 import { downloadBinaryFile, downloadTextFile, escapeHtml, fileStamp } from '../../lib/export/download';
 import { printHtml } from '../../lib/export/print';
+import { parseTimeToMinutes } from '../../lib/formatting/format';
 import { createBackupPayload, parseBackupPayload } from '../../lib/backup/backup';
 import { sanitizeRestoredAccountLinks } from '../../lib/backup/restoreLinks';
 import { useTenant } from '../../app/tenant-context';
@@ -96,7 +97,10 @@ export function ReportsExport() {
         workEndTime: WORK_DAY_END,
         lunch: WORK_LUNCH,
         targetCompletionDate: app.state.targetCompletionDate,
-        targetCompletionTime: null,
+        // The state stores the time-of-day as an "HH:MM" input value; the
+        // engine wants minutes (same conversion as projectProjection).
+        targetCompletionTime:
+          app.state.targetCompletionTime === null ? null : parseTimeToMinutes(app.state.targetCompletionTime),
         dailyOvertimeMinutes: app.state.dailyOvertimeMinutes,
       }),
     [app.state],

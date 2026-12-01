@@ -2,6 +2,7 @@ import type { AppState, ReportsState } from '../../types';
 import { isAppState, normalizeAppState } from '../storage/storage';
 import { isReportsState, normalizeReportsState } from '../storage/reports';
 import { parseRevisionEntry, type WorkspaceRevision } from '../storage/db/journal';
+import { sanitizeRestoredAccountLinks } from './restoreLinks';
 
 /**
  * Full-data backup: everything the local-first app persists, in one portable
@@ -205,4 +206,30 @@ export function parseHistoryBackupPayload(text: string): HistoryBackupParseResul
   } catch {
     return { ok: false, error: 'invalid' };
   }
+}
+
+/**
+ * Prepare a validated history-backup payload for import. A file is DATA,
+ * never authority about accounts — so BOTH the imported current state and
+ * every embedded revision snapshot go through the same account-link
+ * sanitizer as a regular backup restore. The snapshots must not be skipped:
+ * a later single-revision restore would otherwise re-introduce the file's
+ * claimed login links through the journal.
+ */
+export function sanitizeHistoryBackup(
+  data: HistoryBackupPayload['data'],
+  current: ReportsState,
+  actorUserId?: string | null,
+): HistoryBackupPayload['data'] {
+  return {
+    appState: data.appState,
+    reportsState: sanitizeRestoredAccountLinks(data.reportsState, current, actorUserId),
+    revisions: data.revisions.map((entry) => ({
+      ...entry,
+      snapshot: {
+        appState: entry.snapshot.appState,
+        reportsState: sanitizeRestoredAccountLinks(entry.snapshot.reportsState, current, actorUserId),
+      },
+    })),
+  };
 }

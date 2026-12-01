@@ -32,6 +32,7 @@ const hits = new Map();
  * A path that tries to leave the allowed API: encoded dots or slashes, backslashes, control characters or a NUL. The URL parser already
  * folds literal ../ segments; the encoded forms must not reach the upstream, where a server may decode them differently.
  */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point: they must never reach the upstream
 const SUSPICIOUS_PATH = /%2e|%2f|%5c|%00|\\|[\u0000-\u001f\u007f]/i;
 
 /** Read-only relay: GET/HEAD, plus POST only for the JQL search the app uses. Nothing is ever written to JIRA through this worker. */

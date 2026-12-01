@@ -327,7 +327,7 @@ export function decideAccess(user: UserRow, tenant: TenantRow): { allowed: true 
 }
 
 export type AuthResult =
-  | { allowed: true; user: UserRow; tenant: TenantRow }
+  | { allowed: true; user: UserRow; tenant: TenantRow; mustChangePassword: boolean }
   | { allowed: false; reason: DenyReason };
 
 export class RegistryStore {
@@ -547,6 +547,10 @@ export class RegistryStore {
     const decision = decideAccess(user, tenant);
     if (!decision.allowed) return decision;
 
+    // Folded into the same call: the request pipeline's forced-change gate
+    // would otherwise cost one extra RPC per member request.
+    const mustChangePassword = this.mustChangePassword(user.id);
+
     const stale = user.last_login_at === null || Date.parse(now) - Date.parse(user.last_login_at) > LOGIN_REFRESH_MS;
     if (user.status === 'invited' || stale) {
       this.storage.sql.exec(
@@ -555,9 +559,9 @@ export class RegistryStore {
         now,
         user.id,
       );
-      return { allowed: true, user: { ...user, status: user.status === 'invited' ? 'active' : user.status, last_login_at: now, updated_at: now }, tenant };
+      return { allowed: true, user: { ...user, status: user.status === 'invited' ? 'active' : user.status, last_login_at: now, updated_at: now }, tenant, mustChangePassword };
     }
-    return { allowed: true, user, tenant };
+    return { allowed: true, user, tenant, mustChangePassword };
   }
 
   // ---- password sign-in (replaces Cloudflare Access) -------------------------

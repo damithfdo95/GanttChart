@@ -6,7 +6,7 @@ import { formatDate, formatDateDisplay, parseDate, todayEpochDays } from '../../
 import { calculateMultiDayProjection } from '../../lib/calculations/planning';
 import { WORK_DAY_END, WORK_LUNCH } from '../../lib/calculations/workday';
 import { projectPlanningStatus, projectProgress, buildDayTimeline } from '../../domain/projects';
-import { formatCases, formatClock, formatInteger, formatNumber } from '../../lib/formatting/format';
+import { formatCases, formatClock, formatInteger, formatNumber, parseTimeToMinutes } from '../../lib/formatting/format';
 import { hasAuthoritativeScopeTotals } from '../../domain/testManagement/totals';
 import { PlanningPanel } from '../../components/PlanningPanel';
 import { useAccess } from '../../app/access';
@@ -429,7 +429,10 @@ function ProjectDayTable({ project, lang }: { project: ProjectRecord; lang: 'en'
         workEndTime: WORK_DAY_END,
         lunch: WORK_LUNCH,
         targetCompletionDate: project.inputs.targetCompletionDate,
-        targetCompletionTime: null,
+        // The record stores the time-of-day as an "HH:MM" input value; the
+        // engine wants minutes (same conversion as projectProjection).
+        targetCompletionTime:
+          project.inputs.targetCompletionTime === null ? null : parseTimeToMinutes(project.inputs.targetCompletionTime),
         dailyOvertimeMinutes: project.inputs.dailyOvertimeMinutes,
       }),
     [project.inputs],

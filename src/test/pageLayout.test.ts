@@ -137,7 +137,7 @@ describe('History page layout', () => {
   });
 
   it('the revision logic is untouched (restore, preview, export, retention wiring still present)', () => {
-    for (const marker of ['createRestoreRevision', 'selectRevision', 'exportHistoryBackup', 'REVISION_HISTORY_RETENTION']) {
+    for (const marker of ['createRestoreRevision', 'selectRevision', 'exportHistoryBackup', 'importHistoryBackup', 'REVISION_HISTORY_RETENTION']) {
       expect(revisionHistory).toContain(marker);
     }
     for (const marker of ['SHARED_HISTORY_DAYS', '/api/revisions/', 'showPreview', 'HISTORY_PAGE_SIZES']) {

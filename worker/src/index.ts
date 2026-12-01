@@ -122,7 +122,16 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   // 3. resolve the principal through the registry (unknown identities fail closed)
   const superAdmins = parseEmailList(env.SUPER_ADMIN_EMAILS);
-  const resolved = await resolvePrincipal(identity.email, superAdmins, (email) => registry.authenticate(email));
+  // The forced-change flag rides along on the SAME authenticate call (one RPC
+  // fewer per member request; the callback runs once, sequentially, before the
+  // gate below reads the captured value).
+  let memberMustChangePassword = false;
+  const resolved = await resolvePrincipal(identity.email, superAdmins, (email) =>
+    registry.authenticate(email).then((r) => {
+      if (r.allowed) memberMustChangePassword = r.mustChangePassword;
+      return r;
+    }),
+  );
   if (!resolved.ok) return denied(resolved.reason, identity.email);
 
   const ctx: Ctx = { request, env, url, path, method, identity, principal: resolved.principal, superAdmins, registry };
@@ -138,7 +147,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     ctx.principal.kind === 'member' &&
     path !== '/api/whoami' &&
     path !== '/api/auth/change-password' &&
-    (await ctx.registry.mustChangePassword(ctx.principal.userId))
+    memberMustChangePassword
   ) {
     return problem(403, 'password_change_required');
   }

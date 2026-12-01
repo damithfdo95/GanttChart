@@ -178,9 +178,9 @@ describe('renderMorningReport', () => {
     expect(text).toBe(
       [
         '12/1',
-        '■Attendance',
+        '■出勤状況',
         '8/8名出席予定',
-        '■Today\'s schedule',
+        '■本日の予定',
         '　・Android 4.1.0 Regression',
         '　・iOS 4.1.0 R-can Sanity',
       ].join('\n'),

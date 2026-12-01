@@ -4,7 +4,9 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'worker/**', 'jira-proxy/**', 'testrail-proxy/**', 'src/locales/**'],
+    // The proxy Workers' src/*.js are linted below; only their local dev
+    // helper (with its self-signed certs) stays out.
+    ignores: ['dist/**', 'worker/**', 'jira-proxy/local/**', 'src/locales/**'],
   },
   {
     files: ['**/*.{ts,tsx}'],
@@ -24,6 +26,23 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+    },
+  },
+  {
+    // Plain-JS support code (the release/licence/budget scripts) gets the
+    // base JavaScript rules with Node's globals: syntax errors and undefined
+    // variables are caught by lint, not first by CI.
+    files: ['scripts/**/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: { console: 'readonly', process: 'readonly' } },
+  },
+  {
+    // The two proxy Workers are plain JavaScript Cloudflare Workers: globals
+    // such as `env`, `AbortSignal` and `caches` come from the runtime.
+    files: ['proxies/**/*.js', 'jira-proxy/src/**/*.js', 'testrail-proxy/src/**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      globals: { env: 'readonly', AbortSignal: 'readonly', caches: 'readonly', Request: 'readonly', Response: 'readonly', URL: 'readonly', fetch: 'readonly' },
     },
   },
 );

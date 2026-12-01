@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeRestoredAccountLinks } from '../lib/backup/restoreLinks';
+import { sanitizeHistoryBackup } from '../lib/backup/backup';
 import { defaultReportsState } from '../lib/storage/reports';
 import { ackId, type NotificationAck, type NotificationDef } from '../../shared/notifications';
 import type { BrandingRecord, RcsMember, ReportsState, TesterProjectAssignment } from '../types';
+import type { WorkspaceRevision } from '../lib/storage/db/journal';
 
 const NOW = '2026-10-14T09:00:00.000Z';
 
@@ -229,5 +231,57 @@ describe('sanitizeRestoredAccountLinks — branding type', () => {
     const branded: BrandingRecord = { id: 'branding', mime: 'image/png', data: 'iVBORw0KGgo=', bytes: 8, updatedAt: NOW, updatedByUserId: 'usr_x' };
     expect(sanitizeRestoredAccountLinks(state({ brandings: [branded] }), state(), null).brandings).toEqual([branded]);
     expect(sanitizeRestoredAccountLinks(state({ brandings: [branded] }), state(), 'usr_me').brandings![0].updatedByUserId).toBe('usr_me');
+  });
+});
+
+describe('sanitizeHistoryBackup — a history-backup file is never account authority', () => {
+  const revision = (n: number, reports: ReportsState): WorkspaceRevision => ({
+    revision: n,
+    committedAt: NOW,
+    reason: 'edit',
+    affectedProjectIds: [],
+    changeSummary: null,
+    integrityStatus: 'verified',
+    snapshot: { appState: {} as WorkspaceRevision['snapshot']['appState'], reportsState: reports },
+  });
+
+  it('sanitizes the imported current state AND every embedded revision snapshot', () => {
+    // The workspace knows Hana as usr_hana; the file claims usr_FOREIGN everywhere.
+    const current = state({
+      rcsMembers: [member('USER0001', 'Hana Sato', { userId: 'usr_hana', email: 'hana@rakuten.com' })],
+      notificationAcks: [ack('usr_real')],
+    });
+    const foreign = state({
+      rcsMembers: [member('USER0001', 'Hana', { userId: 'usr_FOREIGN', email: 'impostor@evil.example' })],
+      notificationAcks: [ack('usr_forged')],
+    });
+    const out = sanitizeHistoryBackup(
+      { appState: {} as WorkspaceRevision['snapshot']['appState'], reportsState: foreign, revisions: [revision(1, foreign), revision(2, foreign)] },
+      current,
+      null,
+    );
+    // The imported state loses the file-claimed link and keeps the workspace's.
+    expect(out.reportsState.rcsMembers![0]).toMatchObject({ userId: 'usr_hana', email: 'hana@rakuten.com' });
+    expect(out.reportsState.notificationAcks).toEqual([ack('usr_real')]);
+    // So does EVERY embedded snapshot — a later single-revision restore must
+    // not be able to re-introduce the file's links through the journal.
+    for (const entry of out.revisions) {
+      expect(entry.snapshot.reportsState.rcsMembers![0]).toMatchObject({ userId: 'usr_hana', email: 'hana@rakuten.com' });
+      expect(entry.snapshot.reportsState.notificationAcks).toEqual([ack('usr_real')]);
+    }
+    // The journal's own metadata is untouched.
+    expect(out.revisions.map((e) => e.revision)).toEqual([1, 2]);
+  });
+
+  it('the app state and revision list pass through structurally unchanged', () => {
+    const data = {
+      appState: { totalCases: 42 } as WorkspaceRevision['snapshot']['appState'],
+      reportsState: state(),
+      revisions: [] as WorkspaceRevision[],
+    };
+    const out = sanitizeHistoryBackup(data, state(), null);
+    expect(out.appState).toBe(data.appState);
+    expect(out.revisions).toEqual([]);
+    expect(out.reportsState).toEqual(sanitizeRestoredAccountLinks(state(), state(), null));
   });
 });

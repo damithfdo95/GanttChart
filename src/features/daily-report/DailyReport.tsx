@@ -31,6 +31,7 @@ import {
   ViewingReportBanner,
 } from './DailyReportSections';
 import { usePagedRows } from '../../lib/pagination/usePagedRows';
+import { parseTimeToMinutes } from '../../lib/formatting/format';
 import { XLSX_MIME } from '../../lib/statusKeys';
 import { useAccess } from '../../app/access';
 import { canPublishReport, copyWithFallback, dailyReportFileName, formatDailyReportChatText, formatDailyReportPlainText, markReportPublished } from '../../lib/reporting/publication';
@@ -134,7 +135,10 @@ export function DailyReport({ initialDate, prepare = false, onOpenProjects }: { 
         workEndTime: WORK_DAY_END,
         lunch: WORK_LUNCH,
         targetCompletionDate: app.state.targetCompletionDate,
-        targetCompletionTime: null,
+        // The state stores the time-of-day as an "HH:MM" input value; the
+        // engine wants minutes (same conversion as projectProjection).
+        targetCompletionTime:
+          app.state.targetCompletionTime === null ? null : parseTimeToMinutes(app.state.targetCompletionTime),
         dailyOvertimeMinutes: app.state.dailyOvertimeMinutes,
       }),
     [app.state],

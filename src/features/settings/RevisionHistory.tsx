@@ -1,5 +1,5 @@
 import { useAskConfirm } from '../../components/ConfirmDialog';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStateCtx, useReportsStateCtx } from '../../app/state-contexts';
 import { t, type TranslationKey } from '../../i18n';
 import { MetricCard } from '../../components/MetricCard';
@@ -13,8 +13,10 @@ import { getRevisionHistory, reconstructRevision } from '../../lib/storage/db/re
 import { diffWorkspaces } from '../../lib/storage/db/diff';
 import type { RevisionChangeSummary, RevisionReason, WorkspaceRevisionMeta } from '../../lib/storage/db/journal';
 import { REVISION_HISTORY_RETENTION } from '../../lib/storage/db/revisionHistory';
-import { createHistoryBackupPayload } from '../../lib/backup/backup';
+import { createHistoryBackupPayload, parseHistoryBackupPayload, sanitizeHistoryBackup } from '../../lib/backup/backup';
 import { downloadTextFile, fileStamp } from '../../lib/export/download';
+import { importHistoryWorkspace } from '../../lib/storage/db/persistenceBackend';
+import { useTenant } from '../../app/tenant-context';
 import { TablePager } from '../../components/TablePager';
 import { usePagedRows } from '../../lib/pagination/usePagedRows';
 
@@ -75,6 +77,8 @@ export function RevisionHistory() {
   const reportsApi = useReportsStateCtx();
   const lang = app.state.language;
   const ask = useAskConfirm(lang);
+  const { principal } = useTenant();
+  const importFileRef = useRef<HTMLInputElement>(null);
 
   const [metas, setMetas] = useState<WorkspaceRevisionMeta[] | null>(null);
   const [diagnostics, setDiagnostics] = useState<StorageDiagnostics | null>(null);
@@ -141,16 +145,61 @@ export function RevisionHistory() {
     }
   };
 
-  const exportHistoryBackup = async (): Promise<void> => {
+  const exportHistoryBackup = async (): Promise<boolean> => {
     const revisions = await exportRevisionHistoryForBackup().catch(() => null);
     if (revisions === null) {
       setMessage({ kind: 'error', text: t(lang, 'history.loadFailed') });
-      return;
+      return false;
     }
     const payload = createHistoryBackupPayload(app.state, reportsApi.state, revisions);
     const now = new Date();
     const stamp = fileStamp(now);
     downloadTextFile(`ganttchart-history-${stamp}.json`, 'application/json', JSON.stringify(payload, null, 2));
+    return true;
+  };
+
+  // Import a history backup (V6.8 §30): replace the retained journal AND the
+  // current state in one all-or-nothing transaction. The file is DATA, never
+  // authority about accounts — the imported state and every embedded snapshot
+  // go through the same account-link sanitizer as a regular backup restore.
+  const importHistoryBackup = (file: File): void => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const parsed = parseHistoryBackupPayload(String(reader.result ?? ''));
+      if (!parsed.ok) {
+        setMessage({ kind: 'error', text: t(lang, 'history.importInvalid') });
+        return;
+      }
+      if (!(await ask(t(lang, 'history.importConfirm'), { severity: 'warning' }))) return;
+      setBusy(true);
+      try {
+        // Safety first: a backup of the current data (state + journal) is
+        // downloaded before the import replaces it. No pre-import backup,
+        // no import.
+        if (!(await exportHistoryBackup())) return;
+        const sanitized = sanitizeHistoryBackup(parsed.data, reportsApi.state, principal?.userId ?? null);
+        const result = await importHistoryWorkspace(sanitized);
+        if (!result.ok) {
+          setMessage({
+            kind: 'error',
+            text: result.error === 'unavailable' ? t(lang, 'history.unavailable') : t(lang, 'history.importFailed'),
+          });
+          return;
+        }
+        // Refresh the in-memory state to the imported workspace (the
+        // database already holds it; the persistence effect sees no change).
+        app.replaceState(sanitized.appState);
+        reportsApi.replaceReportsState(sanitized.reportsState);
+        setMessage({ kind: 'ok', text: t(lang, 'history.importOk', { revision: result.revision }) });
+        setSelected(null);
+        setPreviewLines(null);
+        await reload();
+      } finally {
+        setBusy(false);
+      }
+    };
+    reader.onerror = () => setMessage({ kind: 'error', text: t(lang, 'history.importInvalid') });
+    reader.readAsText(file);
   };
 
   const historyDiag = diagnostics?.history;
@@ -255,6 +304,25 @@ export function RevisionHistory() {
       <div className="plan-actions">
         <button type="button" className="btn btn-ghost" onClick={() => void exportHistoryBackup()}>
           {t(lang, 'history.exportHistory')}
+        </button>
+        <input
+          ref={importFileRef}
+          type="file"
+          accept="application/json,.json"
+          className="visually-hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) importHistoryBackup(file);
+            e.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-danger"
+          disabled={busy}
+          onClick={() => importFileRef.current?.click()}
+        >
+          {t(lang, 'history.importHistory')}
         </button>
       </div>
       </section>
