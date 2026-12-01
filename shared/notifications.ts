@@ -227,6 +227,21 @@ export function isOverdue(item: DueNotification, nowMs: number): boolean {
 }
 
 /**
+ * How long (ms) until the FIRST of these due items turns overdue, or null when
+ * none ever will (all are already overdue or there are none). The caller wakes
+ * its clock once after this delay, so the overdue state appears at the exact
+ * transition instead of whenever something else happens to re-render.
+ */
+export function nextOverdueWaitMs(items: readonly DueNotification[], nowMs: number): number | null {
+  let min: number | null = null;
+  for (const item of items) {
+    const wait = occurrenceMs(item.occurrence) + OVERDUE_MS - nowMs;
+    if (wait > 0 && (min === null || wait < min)) min = wait;
+  }
+  return min;
+}
+
+/**
  * What one person must see now: for every enabled definition addressed to them, its latest due occurrence, unless they already closed THAT
  * occurrence. A newer occurrence is a new notification; nothing older is ever shown beside it.
  */

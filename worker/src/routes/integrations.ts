@@ -1,3 +1,4 @@
+import { adfToPlainText, cleanPlainText } from '../../../shared/jiraAdf';
 import type { JiraIssue } from '../../../shared/jira';
 import type { MemberPrincipal } from '../permissions';
 import { actorOf, json, need, problem, readJson, roomFor, type Ctx } from '../http';
@@ -36,9 +37,14 @@ function nameOf(v: unknown): string | undefined {
 function displayNameOf(v: unknown): string | undefined {
   return typeof v === 'object' && v !== null && typeof (v as { displayName?: unknown }).displayName === 'string' ? (v as { displayName: string }).displayName : undefined;
 }
-function plainDescription(value: unknown): string {
-  if (typeof value === 'string') return value.slice(0, 20_000);
-  return '';
+/**
+ * The description exactly as the browser client flattens it (shared/jiraAdf.ts):
+ * Cloud delivers ADF rich text, DC delivers a plain string. Exported for unit
+ * tests — the worker's integration tests run in a separate environment and
+ * cannot stream a mocked upstream body through the real route.
+ */
+export function plainDescription(value: unknown): string {
+  return cleanPlainText(typeof value === 'string' ? value : adfToPlainText(value)).slice(0, 20_000);
 }
 function mapIssue(raw: unknown): JiraIssue {
   const r = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};

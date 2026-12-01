@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { calculateMemberCapacity, DEFAULT_WORK_SCHEDULE } from '../../shared/teamCapacity';
 import { canOnTeam } from '../../shared/teamAccess';
 import { checkTeamTransfer } from '../../shared/teamRules';
@@ -25,5 +27,38 @@ describe('team management phases 2-5', () => {
     expect(transferFlow([{ id: 'x', memberId: 'u', fromTeamId: 'a', toTeamId: 'b', changeType: 'PERMANENT_TRANSFER', effectiveDate: '2026-01-01', status: 'COMPLETED', createdBy: 'x', createdAt: '2026-01-01T00:00:00Z' }])).toEqual([{ changeType: 'PERMANENT_TRANSFER', count: 1 }]);
     expect(leaveUtilization([{ id: 'l', memberId: 'u', leaveTypeId: 'annual', startDate: '2026-01-01', endDate: '2026-01-02', status: 'APPROVED', submittedAt: '2026-01-01T00:00:00Z', days: [{ date: '2026-01-01', requestedMinutes: 450 }] }])).toEqual([{ leaveTypeId: 'annual', minutes: 450 }]);
     expect(allocatedHoursByTeam([{ id: 'a', memberId: 'u', teamId: 't', hoursPerWeek: 10, effectiveFrom: '2026-01-01', status: 'ACTIVE' }])).toEqual([{ teamId: 't', hours: 10 }]);
+  });
+});
+
+describe('the team-management tabs POST the way the Worker requires', () => {
+  // The Worker refuses every unsafe request without the X-GC-Intent header
+  // (CSRF defence in depth, worker/src/index.ts). A tab that forgets it gets
+  // silent 403s: the click appears to do nothing. This pins the header (and
+  // the error display that makes a failure visible) on both tabs.
+  const root = resolve(__dirname, '..');
+  const tabSource = (rel: string): string => readFileSync(join(root, rel), 'utf8');
+
+  it('CalendarTab sends the intent header on both POSTs and surfaces failures', () => {
+    const source = tabSource('features/teamManagement/CalendarTab.tsx');
+    expect((source.match(/await postTenant\(/g) ?? []).length).toBeGreaterThanOrEqual(2); // submit + decide (+ future calls)
+    expect(source).not.toMatch(/fetch\(\s*['"`]\/api\/tenant/); // no direct fetch without the header
+    expect(source).toContain("'X-GC-Intent': 'ui'");
+    expect(source).toContain('setError'); // failures are shown, not swallowed
+  });
+
+  it('AssignmentsTab sends the intent header and surfaces failures', () => {
+    const source = tabSource('features/teamManagement/AssignmentsTab.tsx');
+    expect((source.match(/await postTenant\(/g) ?? []).length).toBeGreaterThanOrEqual(1); // create transfer
+    expect(source).not.toMatch(/fetch\(\s*['"`]\/api\/tenant/);
+    expect(source).toContain("'X-GC-Intent': 'ui'");
+    expect(source).toContain('setError');
+  });
+
+  it('local-mode leave requests enumerate every business day of the range', () => {
+    const source = tabSource('features/teamManagement/CalendarTab.tsx');
+    expect(source).toContain('leaveDays(');
+    // Weekends carry zero minutes (mirrors the server's schedule derivation —
+    // assert the guard exists, without pinning the exact expression).
+    expect(source).toMatch(/weekday === 0 \|\| weekday === 6|isWeekend|getUTCDay\(\) === 0/);
   });
 });

@@ -85,4 +85,9 @@ describe('tenant Jira integration routes', () => {
     expect(result.text).not.toContain('sensitive');
   });
 
+  // NOTE: the ADF-description flattening (Cloud's rich text) is unit-tested in
+  // test/integrations-adf.test.ts — a mocked OK upstream body cannot be
+  // streamed through the real route here (the test environment's Response and
+  // the worker's are different realms; only status/header paths are mockable).
+
 });

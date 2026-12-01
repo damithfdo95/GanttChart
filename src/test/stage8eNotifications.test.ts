@@ -11,6 +11,7 @@ import {
   isOverdue,
   latestDue,
   nextOccurrence,
+  nextOverdueWaitMs,
   notificationCommitError,
   occursOn,
   parseNotificationInput,
@@ -237,6 +238,18 @@ describe('overdue highlighting (unclosed for 15 minutes)', () => {
 
   it('OVERDUE_MS is 15 minutes', () => {
     expect(OVERDUE_MS).toBe(15 * 60 * 1000);
+  });
+
+  it('nextOverdueWaitMs returns the wait to the FIRST transition and nothing when none is pending', () => {
+    const d = def({ time: '09:00' });
+    const due = dueFor([d], [], 'usr_t', tester, at('2026-10-08', '09:00'));
+    // 09:05: the first item turns overdue in 10 minutes, the second in 25.
+    const later = dueFor([def({ id: 'ntf_b1', time: '09:20' })], [], 'usr_t', tester, at('2026-10-08', '09:05'));
+    expect(nextOverdueWaitMs([...due, ...later], businessMomentMs('2026-10-08', '09:05'))).toBe(10 * 60 * 1000);
+    // Everything is already overdue: no wake-up is needed.
+    expect(nextOverdueWaitMs([...due, ...later], businessMomentMs('2026-10-08', '09:45'))).toBeNull();
+    // No items at all.
+    expect(nextOverdueWaitMs([], businessMomentMs('2026-10-08', '09:45'))).toBeNull();
   });
 });
 
