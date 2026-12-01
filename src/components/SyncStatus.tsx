@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { readStash } from '../lib/sync/device';
 import { downloadTextFile } from '../lib/export/download';
 import { useSharedSync } from '../app/shared-sync';
-import { useAppStateCtx } from '../app/state-contexts';
+import { useAppStateCtx, useReportsStateCtx } from '../app/state-contexts';
 import { t, type TranslationKey } from '../i18n';
 import { dictionaries } from '../i18n/dictionaries';
+import { overPlannedProjects } from '../lib/sync/syncDoctor';
 import type { SyncStatus as Status } from '../lib/sync/client';
 
 const STATUS: Record<Status, { key: TranslationKey; symbol: string; tone: string }> = {
@@ -52,6 +53,7 @@ export function SyncStatusIndicator() {
 export function SyncBanners() {
   const shared = useSharedSync();
   const { state } = useAppStateCtx();
+  const reports = useReportsStateCtx();
   const lang = state.language;
   // A role change ends the connection on purpose; with nothing waiting to be sent the page simply reloads into the new role.
   const roleChanged = shared.sync?.status === 'role-changed';
@@ -61,15 +63,6 @@ export function SyncBanners() {
     const id = window.setTimeout(() => window.location.reload(), 1500);
     return () => window.clearTimeout(id);
   }, [roleChanged, waiting]);
-
-  if (!shared.enabled) return null;
-  const status = shared.sync?.status;
-
-  const downloadStash = (): void => {
-    void readStash().then((edits) => {
-      downloadTextFile('ganttchart-my-versions.json', 'application/json', JSON.stringify({ app: 'ganttchart', kind: 'conflict-stash', exportedAt: new Date().toISOString(), edits }, null, 2));
-    });
-  };
 
   // The server says WHY it refused a change (a short code). Known codes get a plain explanation; anything else
   // (a newer server rule, an unmapped code) still shows its RAW code — the reason must never be invisible.
@@ -81,6 +74,22 @@ export function SyncBanners() {
       : t(lang, 'shared.banner.errorWhy', {
           reason: reasonKey !== null && reasonKey in dictionaries.en ? t(lang, reasonKey) : lastError.message,
         });
+  // The sync doctor: for the over-plan refusal, name the exact projects (from
+  // THIS device's local state — the refused change was built from it), so the
+  // SV knows which project to fix without a console command.
+  const overPlanned = useMemo(
+    () => (lastError?.message === 'executed_exceeds_planned' ? overPlannedProjects(reports.state.projects) : []),
+    [lastError?.message, reports.state.projects],
+  );
+
+  if (!shared.enabled) return null;
+  const status = shared.sync?.status;
+
+  const downloadStash = (): void => {
+    void readStash().then((edits) => {
+      downloadTextFile('ganttchart-my-versions.json', 'application/json', JSON.stringify({ app: 'ganttchart', kind: 'conflict-stash', exportedAt: new Date().toISOString(), edits }, null, 2));
+    });
+  };
 
   return (
     <>
@@ -136,6 +145,13 @@ export function SyncBanners() {
           <div className="app-banner-body">
             <strong>{t(lang, 'shared.banner.errorTitle')}</strong>
             {reasonText === null ? null : <span>{reasonText}</span>}
+            {overPlanned.length > 0 ? (
+              <span>
+                {t(lang, 'shared.banner.overPlan', {
+                  projects: overPlanned.map((p) => `${p.projectId} "${p.name}": ${p.completed}/${p.totalCases}`).join(' / '),
+                })}
+              </span>
+            ) : null}
           </div>
           <div className="app-banner-actions">
             <button type="button" className="btn" onClick={shared.retryNow}>

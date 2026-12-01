@@ -58,7 +58,10 @@
     "HISTORY_RETENTION_DAYS": "30",
     // How long an authenticated WebSocket session may be cached before the
     // registry is checked again. Explicit here so generated Env types match runtime use.
-    "SESSION_RECHECK_MS": "30000"
+    // 5 minutes (not 30 s): every check is a Registry Durable Object read, and
+    // on the free tier those rows-read are the scarcest resource (a revoked
+    // session now takes up to 5 minutes to be enforced).
+    "SESSION_RECHECK_MS": "300000"
   },
 
   // ACCESS_AUD, SESSION_SECRET and SUPER_ADMIN_EMAILS are Worker SECRETS (set once with `wrangler secret put`,

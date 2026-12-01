@@ -154,6 +154,19 @@ export function DailyExecutionForm({ lang, date: controlledDate, onDateChange, t
   const withTotalSuffix = (label: string): string =>
     mode === 'TOTAL' ? `${label} (${t(lang, 'exec.totalShort')})` : label;
 
+  // The server's executed_exceeds_planned rule, checked BEFORE the save: the
+  // project's completed total if this entry is saved (every other day as
+  // stored + this form's derived day). Above the planned Total Cases the
+  // shared workspace refuses the change — raise Total Cases (Input section)
+  // first or correct the counts; saving anyway leaves the change stuck on
+  // this device with an error banner.
+  const overPlanBy = (() => {
+    const total = state.totalCases;
+    if (!Number.isFinite(total) || total <= 0) return 0;
+    const others = allEntries.filter((e) => e.date !== date).reduce((sum, e) => sum + entryCompletedCases(e), 0);
+    return others + dayTotal - total;
+  })();
+
   // ---- TestRail import (SV / plain local use; the project must be linked) ----
   const activeProject = reports.state.projects.find((p) => p.id === reports.state.activeProjectId) ?? null;
   const testrailConnection = reports.state.settings.testrail;
@@ -475,6 +488,12 @@ export function DailyExecutionForm({ lang, date: controlledDate, onDateChange, t
       {testrailLocked ? (
         <p className="exec-help" role="note">
           {t(lang, 'exec.testrailLockedHint')}
+        </p>
+      ) : null}
+
+      {overPlanBy > 0 ? (
+        <p className="field-error" role="alert">
+          {t(lang, 'exec.overPlanWarning', { over: formatInteger(overPlanBy, lang), total: formatInteger(state.totalCases, lang) })}
         </p>
       ) : null}
 

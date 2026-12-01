@@ -230,6 +230,8 @@ export class SyncClient {
   private heartbeatTimer: unknown = null;
   private heartbeatTimeout: unknown = null;
   private commitTimer: unknown = null;
+  /** Consecutive commits refused as invalid (drives the exponential retry backoff). */
+  private invalidRetries = 0;
   private persistTimer: unknown = null;
   private hadState = false;
 
@@ -609,6 +611,7 @@ export class SyncClient {
     this.revision = Math.max(this.revision ?? 0, revision);
     this.trace('ack', { id, revision });
     this.endCommit();
+    this.invalidRetries = 0; // a commit landed again: failures were transient
     this.lastSyncedAt = this.now();
     this.schedulePersist();
     this.flush();
@@ -664,15 +667,22 @@ export class SyncClient {
         this.o.host.onNotice({ kind: 'readonly' });
         this.publish();
         return;
-      case 'invalid':
+      case 'invalid': {
         this.o.host.onNotice({ kind: 'error', message: msg.message ?? 'The server could not apply the change.' });
         this.setStatus('error');
-        // Back off before retrying so a persistent problem cannot become a hot loop.
+        // Back off EXPONENTIALLY before retrying (10 s doubling, capped at
+        // 5 min): a permanently refused change would otherwise be retried
+        // every few seconds forever — hammering the server's rule checks
+        // and with them the Durable Object read quota (a refused commit
+        // never updates the mirror, so the same diff is rebuilt each time).
+        const waitMs = Math.min(10_000 * 2 ** this.invalidRetries, 300_000);
+        this.invalidRetries = Math.min(this.invalidRetries + 1, 30);
         this.flushTimer = this.timers.setTimeout(() => {
           this.flushTimer = null;
           this.flush();
-        }, 10_000);
+        }, waitMs);
         return;
+      }
     }
   }
 

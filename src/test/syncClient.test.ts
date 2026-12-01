@@ -378,7 +378,7 @@ describe('server rejections', () => {
     expect(r.host.status).toBe('readonly');
   });
 
-  it('invalid: reports an error and backs off 10 s before retrying', () => {
+  it('invalid: reports an error and backs off exponentially (10 s, 20 s, …) before retrying', () => {
     const r = rig();
     const s = connect(r, [rec('project', 'a', 1)], 1);
     r.host.edit('project', 'a', 2);
@@ -391,10 +391,26 @@ describe('server rejections', () => {
     // be diagnosed from window.__gcSyncLog without a rebuild.
     const rejectLog = [...r.logs].reverse().find((e) => e.event === 'reject');
     expect(rejectLog?.detail).toMatchObject({ reason: 'invalid', message: 'nope' });
+    // First retry after 10 s.
     r.timers.advance(9_000);
     expect(s.messages('commit')).toHaveLength(1);
     r.timers.advance(1_500);
     expect(s.messages('commit')).toHaveLength(2);
+    // Second refusal: the backoff doubles — no retry before 20 s.
+    s.serverSend({ t: 'reject', id: lastCommit(s).id, reason: 'invalid', revision: 1, conflicts: [], message: 'nope' });
+    r.timers.advance(19_000);
+    expect(s.messages('commit')).toHaveLength(2);
+    r.timers.advance(1_500);
+    expect(s.messages('commit')).toHaveLength(3);
+    // A commit that finally lands resets the backoff for the next failure.
+    s.serverSend({ t: 'ack', id: lastCommit(s).id, revision: 2, changed: true });
+    expect(r.host.status).toBe('synced');
+    r.host.edit('project', 'a', 3);
+    r.client.notifyLocalChange();
+    debounce(r);
+    s.serverSend({ t: 'reject', id: lastCommit(s).id, reason: 'invalid', revision: 2, conflicts: [], message: 'again' });
+    r.timers.advance(9_000);
+    expect(s.messages('commit')).toHaveLength(4); // back to the 10 s first retry
   });
 });
 
