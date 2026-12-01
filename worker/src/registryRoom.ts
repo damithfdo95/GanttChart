@@ -9,8 +9,9 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { verifyPassword } from './passwords';
+import { logEvent } from './log';
 import { isManagedEmail, parseManagedDomains, type AdminAuditDto, type AuditAction, type AuditActor, type StorageMode, type TenantDto, type TenantListQuery, type TenantListResult, type TesterDto, type UserAccess, type UserDto } from '../../shared/tenancy';
-import { RegistryStore, toTenantDto, toUserDto, type AuthResult, type DeletionAuditRow, type PasswordCheck, type Reg, type SessionRow, type UserRow } from './registry';
+import { LOCK_MINUTES, MAX_FAILED_ATTEMPTS, RegistryStore, toTenantDto, toUserDto, type AuthResult, type DeletionAuditRow, type PasswordCheck, type Reg, type SessionRow, type UserRow } from './registry';
 
 const mapReg = <A, B>(r: Reg<A>, f: (a: A) => B): Reg<B> => (r.ok ? { ok: true, value: f(r.value) } : r);
 
@@ -65,6 +66,36 @@ export class RegistryRoom extends DurableObject<Env> {
   /** Does this user still owe a password change? */
   async mustChangePassword(userId: string): Promise<boolean> {
     return this.store.mustChangePassword(userId);
+  }
+
+  // ---- Super Admin password lockout -----------------------------------------
+
+  /**
+   * The Super Admin is configuration, not a registry user, so the failed-
+   * attempt counter lives here: this singleton Durable Object serializes the
+   * attempts, which is exactly what a brute-force needs to be unable to do in
+   * parallel. In-memory (a DO restart clears it) — a hardening bound, not an
+   * audit trail. Same shape as the per-account lockout: 10 failures → 15 min.
+   */
+  private superAdminFailures = 0;
+  private superAdminLockedUntil = 0;
+
+  async superAdminLock(): Promise<{ locked: boolean }> {
+    return { locked: this.superAdminLockedUntil > Date.now() };
+  }
+
+  async recordSuperAdminPasswordResult(ok: boolean): Promise<void> {
+    if (ok) {
+      this.superAdminFailures = 0;
+      this.superAdminLockedUntil = 0;
+      return;
+    }
+    this.superAdminFailures += 1;
+    if (this.superAdminFailures >= MAX_FAILED_ATTEMPTS) {
+      this.superAdminLockedUntil = Date.now() + LOCK_MINUTES * 60_000;
+      this.superAdminFailures = 0;
+      logEvent('warn', 'super_admin_locked', { minutes: LOCK_MINUTES });
+    }
   }
 
   // ---- sessions (the revocation half of the session token) ------------------

@@ -42,6 +42,14 @@ describe('Team Management routes and Durable Object workflows', () => {
     if (!testerMember) throw new Error('tester profile missing');
     expect((await post(testerEmail, '/api/tenant/leave', { id: 'LV-TESTER', memberId: testerMember.id, leaveTypeId: 'sick', startDate: '2026-11-19', endDate: '2026-11-20', status: 'PENDING', submittedAt: NOW, days: [{ date: '2026-11-19', requestedMinutes: 1 }] })).status).toBe(201);
 
+    // A multi-YEAR range is refused before any per-day work happens (DoS bound):
+    // the server must never walk a range the caller invented.
+    const huge = await post(adminEmail, '/api/tenant/leave', { id: 'LV-HUGE', memberId: 'MEM-ADMIN', leaveTypeId: 'annual', startDate: '2026-01-01', endDate: '9999-12-31', status: 'PENDING', submittedAt: NOW, days: [{ date: '2026-01-01', requestedMinutes: 1 }] });
+    expect(huge.status).toBe(400);
+    expect(huge.json.error).toBe('leave_range_too_long');
+    // The capacity view is bounded the same way (per-day per-member entries).
+    expect((await get(adminEmail, '/api/tenant/capacity?from=2026-01-01&to=9999-12-31')).status).toBe(400);
+
     const testerExport = await get<{ records: Stored[] }>(testerEmail, '/api/export');
     const testerLeave = testerExport.json.records.filter((r) => r.kind === 'leaveRequest').map((r) => JSON.parse(r.json) as { id: string; days: Array<{ requestedMinutes: number }> });
     expect(testerLeave.map((r) => r.id)).toEqual(['LV-TESTER']);

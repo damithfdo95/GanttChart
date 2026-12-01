@@ -5,6 +5,7 @@
  */
 
 import { businessDate, businessDayRangeIso } from '../../../shared/businessTime';
+import { MAX_LEAVE_RANGE_DAYS } from '../../../shared/teamRules';
 import { accountRoleOf, memberRoleOf, memberRoleWord } from '../../../shared/members';
 import { parseNotificationInput } from '../../../shared/notifications';
 import { isRecordKind, type RecordKind } from '../../../shared/protocol';
@@ -215,7 +216,17 @@ export async function tenantRoutes(ctx: Ctx): Promise<Response | null> {
   const leaveAction = /^\/api\/tenant\/leave\/([^/]+)\/(decide|cancel)$/.exec(path);
   if (leaveAction && method === 'POST') { const body = await readJson(ctx); if (!body.ok) return body.response; const id = decodeURIComponent(leaveAction[1] ?? ''); if (leaveAction[2] === 'cancel') { const denial = need(ctx, 'leave.submit'); if (denial !== null) return denial; const result = await roomFor(ctx, p).cancelLeave(p.tenantId, { id, userId: p.userId, actor: p.email }); return result.ok ? json(result) : problem(403, result.error ?? 'failed'); } const denial = need(ctx, 'leave.approve'); if (denial !== null) return denial; const status = body.body.status; if (status !== 'APPROVED' && status !== 'REJECTED') return problem(400, 'invalid_leave_decision'); const result = await roomFor(ctx, p).decideLeave(p.tenantId, { id, status, decisionNote: typeof body.body.decisionNote === 'string' ? body.body.decisionNote : undefined, userId: p.userId, admin: p.role === 'admin', actor: p.email }); return result.ok ? json(result) : problem(result.error === 'forbidden' ? 403 : 400, result.error ?? 'failed'); }
   if (path === '/api/tenant/calendar' && isRead) { const denial = need(ctx, 'data.read'); if (denial !== null) return denial; const from = url.searchParams.get('from') ?? businessDate(); const to = url.searchParams.get('to') ?? from; if (!isDateString(from) || !isDateString(to) || to < from) return problem(400, 'invalid_date'); return json(await roomFor(ctx, p).teamCalendar(p.tenantId, from, to, url.searchParams.get('team') ?? undefined)); }
-  if (path === '/api/tenant/capacity' && isRead) { const denial = need(ctx, 'data.read'); if (denial !== null) return denial; const from = url.searchParams.get('from') ?? businessDate(); const to = url.searchParams.get('to') ?? from; if (!isDateString(from) || !isDateString(to) || to < from) return problem(400, 'invalid_date'); return json({ capacity: await roomFor(ctx, p).capacity(p.tenantId, from, to, url.searchParams.get('team') ?? undefined) }); }
+  if (path === '/api/tenant/capacity' && isRead) {
+    const denial = need(ctx, 'data.read'); if (denial !== null) return denial;
+    const from = url.searchParams.get('from') ?? businessDate();
+    const to = url.searchParams.get('to') ?? from;
+    // Bounded like the leave range: the capacity engine builds one entry per
+    // day per member, so the range must never be the caller's choice of unit
+    // of work (a year is the longest accepted view).
+    const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+    if (!isDateString(from) || !isDateString(to) || to < from || !Number.isFinite(days) || days > MAX_LEAVE_RANGE_DAYS) return problem(400, 'invalid_date');
+    return json({ capacity: await roomFor(ctx, p).capacity(p.tenantId, from, to, url.searchParams.get('team') ?? undefined) });
+  }
 
   // ---- Team Members: profiles (the people directory) and the accounts linked to them ----
   //

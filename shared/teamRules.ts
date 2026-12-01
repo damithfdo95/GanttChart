@@ -14,6 +14,11 @@
 
 import { coversDate, isTeamDate, periodsOverlap } from './teamDates';
 
+/** The longest accepted leave range (days). A year is far beyond any real request; a longer range is refused BEFORE any per-day work happens (server-side DoS bound). */
+export const MAX_LEAVE_RANGE_DAYS = 366;
+
+const DAY_MS = 86_400_000;
+
 // ---- enums -------------------------------------------------------------------
 
 export const MEMBERSHIP_KINDS = ['PRIMARY', 'SECONDARY', 'SUPPORT'] as const;
@@ -397,6 +402,11 @@ export function checkLeaveRequest(raw: unknown): TeamCheck<LeaveRequestRecord> {
   if (!isTeamDate(c.startDate)) return { ok: false, error: 'leave_invalid_start' };
   if (!isTeamDate(c.endDate)) return { ok: false, error: 'leave_invalid_end' };
   if ((c.endDate as string) <= (c.startDate as string)) return { ok: false, error: 'leave_end_not_after_start' };
+  // Bounded BEFORE any per-day derivation happens (the server walks the range
+  // day by day): a year-spanning request cannot turn into millions of objects.
+  if ((Date.parse(c.endDate as string) - Date.parse(c.startDate as string)) / DAY_MS > MAX_LEAVE_RANGE_DAYS) {
+    return { ok: false, error: 'leave_range_too_long' };
+  }
   if (!isEnum(c.status, LEAVE_STATUSES)) return { ok: false, error: 'leave_invalid_status' };
   if (c.reason !== undefined && !plainText(c.reason, TEAM_LIMITS.reason)) return { ok: false, error: 'leave_invalid_reason' };
   if (c.approverId !== undefined && (typeof c.approverId !== 'string' || !ID_SHAPE.test(c.approverId))) return { ok: false, error: 'leave_invalid_approver' };

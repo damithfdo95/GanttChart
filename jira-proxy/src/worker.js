@@ -58,6 +58,10 @@ export default {
       'Access-Control-Allow-Origin': APP_ORIGIN,
       'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept',
+      // The app reads Retry-After to back off correctly on upstream 429s:
+      // without an explicit exposure the browser hides the header cross-origin
+      // and every rate limit collapses into a 1-second retry loop.
+      'Access-Control-Expose-Headers': 'Retry-After',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin',
     };
@@ -93,7 +97,12 @@ export default {
       method: request.method,
       headers,
       body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
-    });
+      // Never follow an upstream redirect: the allowlisted origin must be the
+      // one actually contacted, and a hanging upstream must not hold the relay
+      // (the timeout aborts the whole request).
+      redirect: 'manual',
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => new Response('Upstream request failed', { status: 502 }));
 
     const out = new Response(res.body, res);
     // CORS headers only for the app's origin; a bare curl sees the plain response.

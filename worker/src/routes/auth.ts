@@ -32,6 +32,9 @@ export interface AuthRegistry {
   createSession(input: { id: string; userId: string | null; email: string; ttlMs: number }): Promise<unknown>;
   revokeSession(id: string): Promise<void>;
   changeOwnPassword(input: { userId: string; currentPassword: string; newPasswordHash: string }): Promise<'ok' | 'wrong_password'>;
+  /** The Super Admin lockout state (the singleton registry DO serializes the attempts). */
+  superAdminLock(): Promise<{ locked: boolean }>;
+  recordSuperAdminPasswordResult(ok: boolean): Promise<void>;
 }
 
 export interface AuthEnvLike {
@@ -49,6 +52,11 @@ function secretOf(env: AuthEnvLike): string {
   if (secret === undefined || secret.length < 32) throw new AuthError(500, 'Sessions are not configured');
   return secret;
 }
+
+/** The sign-in body is tiny (email + password): anything bigger is abuse, refused before parsing. */
+const SIGNIN_BODY_MAX_CHARS = 65_536;
+/** A password longer than this is never legitimate; refused before the slow hash runs. */
+const PASSWORD_MAX_CHARS = 1024;
 
 /**
  * The unauthenticated auth routes (login, logout). Returns null when the path
@@ -70,24 +78,40 @@ export async function authRoutes(
   if (path === PASSWORD_LOGIN_PATH && method === 'POST') {
     // Same-origin only: a cross-site form must not be able to log a person in.
     if (!originAllowed(request, env as never, true)) return problem(403, 'Origin not allowed');
+    // Size-capped read: the unauthenticated body must never become the unit of
+    // work (an unbounded request.json() is a DoS vector before any check runs).
     let body: { email?: unknown; password?: unknown };
     try {
-      body = (await request.json()) as { email?: unknown; password?: unknown };
+      // Declared length first (cheapest refusal), then the real one — the same
+      // double check the authenticated routes' readJson performs.
+      const declared = Number(request.headers.get('content-length') ?? 0);
+      if (declared > SIGNIN_BODY_MAX_CHARS) return problem(413, 'Payload too large');
+      const text = await request.text();
+      if (text.length > SIGNIN_BODY_MAX_CHARS) return problem(413, 'Payload too large');
+      body = JSON.parse(text) as { email?: unknown; password?: unknown };
     } catch {
       return problem(400, 'invalid_json');
     }
     const email = typeof body.email === 'string' ? normalizeEmail(body.email) : null;
     const password = typeof body.password === 'string' ? body.password : '';
     if (email === null || password === '') return problem(400, 'invalid_credentials');
+    if (password.length > PASSWORD_MAX_CHARS) return problem(401, 'invalid_credentials'); // never a real password; same answer as a wrong one
 
     // Super Admins are configuration, not registry users: their password comes
     // from configuration too (SUPER_ADMIN_PASSWORD, a stored hash), and their
     // session has no user id. The check runs through the same slow hash as
     // everyone else's, so timing does not reveal which kind of account it is.
+    // The failed-attempt counter lives in the singleton registry DO, so the
+    // lockout cannot be raced by parallel isolates.
     const superAdmins = parseEmailList(env.SUPER_ADMIN_EMAILS);
     if (superAdmins.includes(email)) {
+      if ((await registry.superAdminLock()).locked) {
+        logEvent('warn', 'login_failed', { reason: 'super_admin_locked', domain: email.split('@')[1] ?? '' });
+        return problem(423, 'account_locked');
+      }
       const configured = env.SUPER_ADMIN_PASSWORD;
       const good = configured !== undefined && configured.length > 0 && (await verifyPassword(password, configured));
+      await registry.recordSuperAdminPasswordResult(good);
       if (!good) {
         logEvent('warn', 'login_failed', { reason: 'invalid_credentials', domain: email.split('@')[1] ?? '' });
         return problem(401, 'invalid_credentials');

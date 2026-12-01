@@ -31,7 +31,7 @@ import {
   type ServerMessage,
 } from '../../shared/protocol';
 import { qaCommitError } from '../../shared/qaRules';
-import { checkCapacityAllocation, checkHolidayCalendar, checkLeaveRequest, checkMemberSchedule, checkTeamMembership, checkTeamTransfer, checkWorkSchedule, teamCommitError, type CapacityAllocationRecord, type HolidayCalendarRecord, type LeaveRequestRecord, type MemberScheduleRecord, type TeamMembershipRecord, type TeamSupervisorRecord, type TeamTransferRecord, type WorkScheduleRecord } from '../../shared/teamRules';
+import { checkCapacityAllocation, checkHolidayCalendar, checkLeaveRequest, checkMemberSchedule, checkTeamMembership, checkTeamTransfer, checkWorkSchedule, MAX_LEAVE_RANGE_DAYS, teamCommitError, type CapacityAllocationRecord, type HolidayCalendarRecord, type LeaveRequestRecord, type MemberScheduleRecord, type TeamMembershipRecord, type TeamSupervisorRecord, type TeamTransferRecord, type WorkScheduleRecord } from '../../shared/teamRules';
 import { canOnTeam } from '../../shared/teamAccess';
 import { calculateMemberCapacity, DEFAULT_WORK_SCHEDULE } from '../../shared/teamCapacity';
 import { logEvent, safeError } from './log';
@@ -1079,6 +1079,12 @@ export class WorkspaceRoom extends DurableObject<Env> {
 
   async submitLeave(tenantId: string, input: { request: LeaveRequestRecord; userId: string; actor: string }): Promise<{ ok: boolean; error?: string }> {
     this.assertTenant(tenantId); const member = this.teamRecords<{ id: string; userId?: string }>('member').find((m) => m.userId === input.userId); if (!member || member.id !== input.request.memberId) return { ok: false, error: 'leave_not_own' };
+    // Bounded BEFORE the per-day walk: a year is the longest accepted range
+    // (a longer one cannot be a real request, and the walk must never become
+    // the unit of work for a viewer's payload).
+    const startMs = Date.parse(`${input.request.startDate}T00:00:00Z`);
+    const endMs = Date.parse(`${input.request.endDate}T00:00:00Z`);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && (endMs - startMs) / DAY_MS > MAX_LEAVE_RANGE_DAYS) return { ok: false, error: 'leave_range_too_long' };
     const membership = this.teamRecords<TeamMembershipRecord>('teamMembership').find((m) => m.memberId === member.id && m.membershipKind === 'PRIMARY' && m.status === 'ACTIVE' && m.effectiveFrom <= input.request.startDate && (m.effectiveTo === undefined || input.request.startDate < m.effectiveTo));
     const approverId = membership ? this.teamRecords<TeamSupervisorRecord>('teamSupervisor').find((s) => s.teamId === membership.teamId && s.effectiveFrom <= input.request.startDate && (s.effectiveTo === undefined || input.request.startDate < s.effectiveTo))?.memberId : undefined;
     const templates = new Map(this.teamRecords<WorkScheduleRecord>('workSchedule').map((s) => [s.id, s])); const assignments = this.teamRecords<MemberScheduleRecord>('memberSchedule'); const days: Array<{ date: string; requestedMinutes: number }> = [];

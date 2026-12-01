@@ -19,10 +19,13 @@ jobs:
   frontend:
     name: Frontend (typecheck, lint, tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # Actions are pinned to exact release commit SHAs (supply-chain hardening):
+      # checkout v4.2.2, setup-node v4.1.0.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 20
           cache: npm
@@ -46,8 +49,19 @@ jobs:
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
 
-      - name: Browser smoke and accessibility tests
+      # Runs against the PRODUCTION BUILD (vite preview serves dist/) — the
+      # same artifact users get, not the dev server. test:e2e builds first.
+      - name: Browser smoke and accessibility tests (production build)
         run: npm run test:e2e
+
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
@@ -55,22 +69,21 @@ jobs:
       - name: Full dependency audit
         run: npm audit --audit-level=high
 
-      - name: Build
-        run: npm run build
-
+      # dist/ was built by the e2e step; the budgets check exactly that artifact.
       - name: Bundle budgets
         run: npm run bundle:check
 
   worker:
-    name: Worker (typecheck, tests)
+    name: Worker (typecheck, tests, deploy guard)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: worker
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 20
           cache: npm
@@ -93,3 +106,8 @@ jobs:
 
       - name: Production-config simulation tests
         run: npm run test:prod-sim
+
+      # The same pre-deployment guard `wrangler deploy` runs: a configuration
+      # that must not reach production is refused here too.
+      - name: Production configuration guard
+        run: npm run check:production

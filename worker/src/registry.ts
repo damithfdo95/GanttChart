@@ -200,9 +200,9 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id)`,
 ];
 
-/** After this many consecutive failures an account is locked for LOCK_MINUTES (reset by a successful sign-in or an SV's reset). */
-const MAX_FAILED_ATTEMPTS = 10;
-const LOCK_MINUTES = 15;
+/** After this many consecutive failures an account is locked for LOCK_MINUTES (reset by a successful sign-in or an SV's reset). Also the Super Admin lockout shape (see RegistryRoom). */
+export const MAX_FAILED_ATTEMPTS = 10;
+export const LOCK_MINUTES = 15;
 
 /** Columns added after the first release. Added in place, so an existing registry upgrades itself on first start. */
 const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; ddl: string }> = [
