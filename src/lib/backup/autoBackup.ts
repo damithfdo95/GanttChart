@@ -1,4 +1,5 @@
 import type { AppState, AutoBackupSettings, ReportsState } from '../../types';
+import { businessClock } from '../../../shared/businessTime';
 import { createBackupPayload } from './backup';
 import { downloadTextFile } from '../export/download';
 import { STORE_METADATA, getFromStore, putIntoStore } from '../storage/db/repository';
@@ -39,8 +40,13 @@ export function backupFileName(today: string): string {
 /** True when no backup has been recorded yet for the given calendar day. */
 export function isBackupDue(lastBackupAt: string | null, today: string): boolean {
   if (lastBackupAt === null) return true;
-  // The record stores a full ISO timestamp; only the calendar day matters.
-  return lastBackupAt.slice(0, 10) !== today;
+  // The record stores a full ISO timestamp; only the calendar day matters —
+  // in the BUSINESS time zone (Asia/Tokyo), because `today` is a business
+  // day: comparing the UTC date against it would keep the backup "due" every
+  // hour between midnight and 09:00 JST (the previous day in UTC).
+  const ms = Date.parse(lastBackupAt);
+  if (Number.isNaN(ms)) return true;
+  return businessClock(ms).date !== today;
 }
 
 /** True when `name` is one of OUR dated backup files older than `retentionDays`. */

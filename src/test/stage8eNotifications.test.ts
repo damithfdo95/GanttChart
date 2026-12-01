@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { businessClock, businessMomentMs } from '../../shared/businessTime';
+import { businessClock, businessDateOfIso, businessMomentMs } from '../../shared/businessTime';
 import {
   ackId,
   ackIsPrunable,
@@ -40,6 +40,14 @@ describe('the business clock decides, in Asia/Tokyo', () => {
     expect(businessClock(Date.parse('2026-10-08T14:59:00Z'))).toEqual({ date: '2026-10-08', minutes: 23 * 60 + 59 });
     expect(businessClock(Date.parse('2026-10-08T15:00:00Z'))).toEqual({ date: '2026-10-09', minutes: 0 }); // 00:00 in Tokyo is 15:00 UTC the day before
     expect(businessMomentMs('2026-10-09', '00:00')).toBe(Date.parse('2026-10-08T15:00:00Z'));
+  });
+
+  it('businessDateOfIso degrades an unparseable timestamp to "" instead of throwing', () => {
+    // A malformed record (imported backup, foreign client) must never take an
+    // export or a table down with a RangeError — the same contract as businessStamp.
+    expect(businessDateOfIso('2026-10-07T15:30:00Z')).toBe('2026-10-08'); // 00:30 next day in Tokyo
+    expect(businessDateOfIso('')).toBe('');
+    expect(businessDateOfIso('not-a-date')).toBe('');
   });
 
   it('a 08:55 reminder is due at 23:55 UTC the evening before, not at the UTC date change', () => {

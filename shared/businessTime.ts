@@ -41,6 +41,19 @@ export function businessDayRangeIso(date: string): { from: string; to: string } 
 const jstStampFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: BUSINESS_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /**
+ * The business (Asia/Tokyo) DATE of an ISO timestamp string, for display and
+ * date filtering: the day the user actually means, never the UTC slice.
+ * Invalid input degrades to '' (never "Invalid Date", never a thrown
+ * RangeError) — a malformed record must not take an export or a table down
+ * with it.
+ */
+export function businessDateOfIso(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  return businessDate(ms);
+}
+
+/**
  * An instant rendered as "YYYY-MM-DD HH:mm" in the business time zone
  * (JST) — the format the Settings → Release line shows for the build
  * timestamp. The stored value stays ISO/UTC; only the display converts.

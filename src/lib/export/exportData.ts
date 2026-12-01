@@ -44,6 +44,7 @@ import type { SupervisorDailyOperations } from '../../domain/supervisorOperation
 import { assessDetailedCoverage, isCaseDerivedAggregateStale, reconcileDailyExecution } from '../../domain/executionReconciliation';
 import { compareDailyExecution, dailyDetailedSummary, eventActorLabel, eventBusinessDate, sortEventsAscending, type CaseExecutionEvent, type DailyDetailedSummary, type TestCase, type TestScope } from '../../domain/testManagement';
 import { isPublished } from '../../../shared/reportPublication';
+import { businessDateOfIso } from '../../../shared/businessTime';
 import type { QaImprovementAnalytics } from '../../domain/qaImprovementAnalytics';
 import { buildManagementReportRow, riskStatusLabel, type ManagementReportRow } from './management';
 /** Export filters (date range, team, attendance status). */
@@ -1226,8 +1227,8 @@ export function testerReviewsSheet(
           review.strengthsNote ?? '',
           review.improvementNote ?? '',
           review.supervisorNote ?? '',
-          { kind: 'date', value: review.createdAt.slice(0, 10) },
-          { kind: 'date', value: review.updatedAt.slice(0, 10) },
+          { kind: 'date', value: businessDateOfIso(review.createdAt) },
+          { kind: 'date', value: businessDateOfIso(review.updatedAt) },
         ];
       }),
   };

@@ -66,11 +66,17 @@ describe('isBackupDue', () => {
     expect(isBackupDue(null, TODAY)).toBe(true);
   });
 
-  it('is due on a new calendar day', () => {
-    expect(isBackupDue('2026-10-05T23:59:00.000Z', TODAY)).toBe(true);
+  it('is due on a new business day — the last backup ran BEFORE midnight Tokyo', () => {
+    // 2026-10-05T14:59:00Z is 2026-10-05 23:59 in Tokyo (the business day
+    // `TODAY` belongs to): a different day, so a new backup is due.
+    expect(isBackupDue('2026-10-05T14:59:00.000Z', TODAY)).toBe(true);
   });
 
-  it('is not due again on the same calendar day (only the date part matters)', () => {
+  it('is not due again on the same business day, even while the UTC date still differs', () => {
+    // 2026-10-05T15:01:00Z is already 2026-10-06 00:01 in Tokyo — the same
+    // business day as TODAY. Under the old UTC-date comparison this stayed
+    // "due" every hour between midnight and 09:00 JST.
+    expect(isBackupDue('2026-10-05T15:01:00.000Z', TODAY)).toBe(false);
     expect(isBackupDue('2026-10-06T01:23:45.000Z', TODAY)).toBe(false);
   });
 });
@@ -129,7 +135,9 @@ describe('runDailyBackup', () => {
       app,
       reports,
       settings: settings({ retentionDays: 14, folderName: 'Backups' }),
-      lastBackupAt: '2026-10-05T23:00:00.000Z',
+      // The previous run was 23:00 Tokyo on 2026-10-05 (14:00Z): a DIFFERENT
+      // business day, so a new backup is due.
+      lastBackupAt: '2026-10-05T14:00:00.000Z',
       today: TODAY,
       nowIso: NOW_ISO,
       folderMode: true,

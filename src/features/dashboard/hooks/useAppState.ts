@@ -4,7 +4,26 @@ import { DEMO_STATE, loadState, normalizeAppState } from '../../../lib/storage/s
 import { formatDate, parseDate, todayEpochDays } from '../../../lib/dates/dates';
 import { nextBusinessDayEpoch } from '../../../lib/dates/businessDays';
 import { generateId } from '../../../lib/id';
-import { applyDailyExecutionEntry, removeDailyExecutionEntry } from '../../../lib/calculations/dailyExecuted';
+import { applyCumulativeExecutionEdit, applyDailyExecutionEntry, removeDailyExecutionEntry } from '../../../lib/calculations/dailyExecuted';
+
+/**
+ * Swap the PLANS of two adjacent planning rows (pure): each row keeps its
+ * identity (id) and DATE — dates are the row identity and ascending order is
+ * the stored invariant — while staffing, flags, notes and window overrides
+ * move. Out-of-range targets are a no-op.
+ */
+export function swapPlanningRowPlans(rows: readonly PlanningRow[], index: number, direction: -1 | 1): PlanningRow[] {
+  const target = index + direction;
+  if (target < 0 || target >= rows.length) return [...rows];
+  const moved = rows[target];
+  const source = rows[index];
+  if (moved === undefined || source === undefined) return [...rows];
+  const carry = (from: PlanningRow, at: PlanningRow): PlanningRow => ({ ...from, id: at.id, date: at.date });
+  const next = [...rows];
+  next[index] = carry(moved, source);
+  next[target] = carry(source, moved);
+  return next;
+}
 
 /** Simple (non-planning) fields; planning state has dedicated handlers below. */
 export type ScalarField = Exclude<keyof AppState, 'planningRows' | 'startDate'>;
@@ -30,8 +49,13 @@ export interface AppStateApi {
    * recomputes the canonical cumulative fields as Σ entries, regenerates the
    * end-of-day snapshots. The entry's tester count is the ACTUAL testers of
    * that date only: it never touches the planned capacity (currentTesters).
+   *
+   * `cumulative: true` (the form's TOTAL input mode, and TestRail totals)
+   * routes through applyCumulativeExecutionEdit: editing an earlier day's
+   * recorded totals re-bases the NEXT entry so every later day's recorded
+   * running total is preserved.
    */
-  saveDailyExecutionEntry: (entry: DailyExecutionEntry) => void;
+  saveDailyExecutionEntry: (entry: DailyExecutionEntry, options?: { cumulative?: boolean }) => void;
   /**
    * Delete one day's execution entry (the day itself, not just its counts):
    * cumulative totals and snapshots are recomputed from the remaining days.
@@ -141,20 +165,16 @@ export function useAppState(initial?: AppState): AppStateApi {
     [mutateRows],
   );
 
-  /** Swap two adjacent rows; out-of-range targets are ignored (no-op). */
+  /**
+   * Move one planning row up/down by one position. The DATES stay anchored to
+   * the calendar (ascending order is the stored invariant; `startDate` mirrors
+   * the first row, and every schedule calculation filters rows before the plan
+   * start): what moves is each day's PLAN — staffing, flags, notes and window
+   * overrides swap between the two adjacent dates.
+   */
   const movePlanningRow = useCallback(
     (index: number, direction: -1 | 1): void => {
-      mutateRows((rows) => {
-        const target = index + direction;
-        if (target < 0 || target >= rows.length) return rows;
-        const next = [...rows];
-        const moved = next[target];
-        const source = next[index];
-        if (moved === undefined || source === undefined) return rows;
-        next[target] = source;
-        next[index] = moved;
-        return next;
-      });
+      mutateRows((rows) => swapPlanningRowPlans(rows, index, direction));
     },
     [mutateRows],
   );
@@ -198,8 +218,10 @@ export function useAppState(initial?: AppState): AppStateApi {
     [mutateRows],
   );
 
-  const saveDailyExecutionEntry = useCallback((entry: DailyExecutionEntry): void => {
-    setState((prev) => applyDailyExecutionEntry(prev, entry));
+  const saveDailyExecutionEntry = useCallback((entry: DailyExecutionEntry, options?: { cumulative?: boolean }): void => {
+    setState((prev) =>
+      options?.cumulative === true ? applyCumulativeExecutionEdit(prev, entry) : applyDailyExecutionEntry(prev, entry),
+    );
   }, []);
 
   const deleteDailyExecutionEntry = useCallback((date: string): void => {

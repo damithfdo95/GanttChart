@@ -263,7 +263,7 @@ export function Dashboard({ onOpenOverall, onOpenMeeting }: { onOpenOverall?: (f
   const remainingCases = Math.max(0, state.totalCases - state.casesCompleted);
   const projectedFinish = calculateProjectedActualFinish(now, remainingCases, actualRate, todayWindow.lunch);
   const variance = calculateScheduleVariance(projectedFinish, WORK_DAY_END);
-  const status = calculateScheduleStatus(state, now, { start: todayWindow.start, lunch: todayWindow.lunch }, buffer);
+  const status = calculateScheduleStatus(state, now, { start: todayWindow.start, lunch: todayWindow.lunch }, buffer, todayEpoch);
 
   // ---- Timeline day navigation (‹ › over the RECORDED days) ----
   // The intraday bar defaults to today; the buttons step through the days
@@ -410,6 +410,7 @@ export function Dashboard({ onOpenOverall, onOpenMeeting }: { onOpenOverall?: (f
               { epochDay: todayEpoch, timeOfDay: now },
               overtimeMinutes,
               offDays,
+              dayWindows,
             );
       rows.push({
         testers: n,
@@ -419,7 +420,7 @@ export function Dashboard({ onOpenOverall, onOpenMeeting }: { onOpenOverall?: (f
       });
     }
     return rows;
-  }, [state.perHourPerTester, state.currentTesters, state.startDate, state.startTime, workingDays, offDays, overtimeMinutes, whatIfCount, whatIfRemainingCases, todayEpoch, now]);
+  }, [state.perHourPerTester, state.currentTesters, state.startDate, state.startTime, workingDays, offDays, overtimeMinutes, dayWindows, whatIfCount, whatIfRemainingCases, todayEpoch, now]);
 
   // ---- handlers (§22–§24) ----------------------------------------------------
   const handleNumberChange = (field: NumberField, raw: string): void => {

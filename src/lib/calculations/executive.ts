@@ -160,6 +160,7 @@ export function calculateExecutiveSummary(
       now,
       todayWindow === null ? undefined : { start: paceStart, lunch: paceLunch },
       workdayProjection.bufferMinutes,
+      todayEpochDay,
     ),
   };
 }

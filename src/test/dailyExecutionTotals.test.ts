@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DailyExecutionEntry, QaInputs } from '../types';
 import {
+  applyCumulativeExecutionEdit,
   applyDailyExecutionEntry,
   cumulativeBeforeDate,
   cumulativeThroughDate,
@@ -108,6 +109,59 @@ describe('cumulative input mode helpers', () => {
 });
 
 // ---- save path (derived entries through the canonical action) ------------------
+
+describe('cumulative edits to an EARLIER day re-base the following entries (recorded totals are preserved)', () => {
+  /** Save a running total the way the form does: derive the day's delta first, then save cumulatively. */
+  const saveTotal = (state: QaInputs, date: string, pass: number): QaInputs => {
+    const entries = state.dailyExecuted ?? [];
+    const previous = cumulativeBeforeDate(entries, date);
+    const derived = dailyDeltaFromTotals(totals({ pass }), previous);
+    const id = entries.find((e) => e.date === date)?.id ?? `e-${date}`;
+    return applyCumulativeExecutionEdit(state, entry({ id, date, ...derived }));
+  };
+
+  it('editing a past day\'s total keeps every later day\'s recorded running total', () => {
+    // Day 1: total 10; day 2: total 20 (delta +10).
+    let state = saveTotal(inputs(), D1, 10);
+    state = saveTotal(state, D2, 20);
+    expect(cumulativeThroughDate(state.dailyExecuted ?? [], D2)).toMatchObject({ pass: 20 });
+
+    // Correcting day 1 to 15 re-bases day 2 to +5 so its total STAYS 20 —
+    // previously day 2 kept its +10 delta and the cumulative silently read 25.
+    const corrected = saveTotal(state, D1, 15);
+    expect(cumulativeThroughDate(corrected.dailyExecuted ?? [], D1)).toMatchObject({ pass: 15 });
+    expect(cumulativeThroughDate(corrected.dailyExecuted ?? [], D2)).toMatchObject({ pass: 20 });
+    expect(corrected.casesPassed).toBe(20); // the canonical projection stays the recorded total
+  });
+
+  it('only the NEXT entry absorbs the correction; later deltas are untouched', () => {
+    let state = saveTotal(inputs(), D1, 10);
+    state = saveTotal(state, D2, 20);
+    state = saveTotal(state, D3, 30);
+    const corrected = saveTotal(state, D1, 13);
+    const sorted = corrected.dailyExecuted ?? [];
+    expect(cumulativeThroughDate(sorted, D3)).toMatchObject({ pass: 30 }); // day 3's recorded total survives
+    // Day 2's delta was re-based from +10 to +7 (20 − 13); day 3's stays +10.
+    expect(sorted.find((e) => e.date === D2)).toMatchObject({ pass: 7 });
+    expect(sorted.find((e) => e.date === D3)).toMatchObject({ pass: 10 });
+  });
+
+  it('a first-time save or an unchanged edit has nothing to re-base (identical to applyDailyExecutionEntry)', () => {
+    const first = applyCumulativeExecutionEdit(inputs(), entry({ id: 'e-1', date: D1, pass: 10 }));
+    expect(first.dailyExecuted).toEqual(applyDailyExecutionEntry(inputs(), entry({ id: 'e-1', date: D1, pass: 10 })).dailyExecuted);
+    const again = applyCumulativeExecutionEdit(first, entry({ id: 'e-1', date: D1, pass: 10 }));
+    expect(again.dailyExecuted).toEqual(first.dailyExecuted);
+  });
+
+  it('a per-day (delta-mode) save through the plain path never re-bases', () => {
+    let state = applyDailyExecutionEntry(inputs(), entry({ id: 'e-1', date: D1, pass: 10 }));
+    state = applyDailyExecutionEntry(state, entry({ id: 'e-2', date: D2, pass: 10 }));
+    // A DELTA-mode correction of day 1 leaves day 2's own delta alone (the
+    // user edited the day's count, not a running total).
+    const corrected = applyDailyExecutionEntry(state, entry({ id: 'e-1', date: D1, pass: 15 }));
+    expect(cumulativeThroughDate(corrected.dailyExecuted ?? [], D2)).toMatchObject({ pass: 25 });
+  });
+});
 
 describe('saving cumulative inputs as daily entries', () => {
   it('entering running totals across two days yields the right per-day entries and canonical fields', () => {

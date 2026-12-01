@@ -7,6 +7,7 @@ import { assignedPeople, cycleSummary, projectMetrics, projectRiskSignals, recen
 import { toCsv } from '../../lib/export/csv';
 import { downloadTextFile } from '../../lib/export/download';
 import { formatDate, todayEpochDays } from '../../lib/dates/dates';
+import { businessDateOfIso } from '../../../shared/businessTime';
 import type { Cycle, CycleStatus, Language, ProjectRecord } from '../../types';
 import { MetricsGrid, RiskBadge, RiskList, percent, useIsQaAdmin, useTesters } from './parts';
 
@@ -297,7 +298,7 @@ function CycleDetail({ lang, cycle, isAdmin, ctx, onBack, onEdit }: { lang: Lang
         </h1>
         <p>
           <CycleStatusBadge lang={lang} status={cycle.status} /> · {datesText(lang, cycle)}
-          {cycle.completedAt === null ? null : ` · ${t(lang, 'cycles.completedOn', { date: cycle.completedAt.slice(0, 10) })}`}
+          {cycle.completedAt === null ? null : ` · ${t(lang, 'cycles.completedOn', { date: businessDateOfIso(cycle.completedAt) })}`}
         </p>
         {cycle.description === undefined ? null : <p className="dr-summary">{cycle.description}</p>}
         {isAdmin ? (

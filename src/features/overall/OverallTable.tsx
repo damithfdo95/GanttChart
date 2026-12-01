@@ -18,6 +18,7 @@ import {
 } from '../../domain/projects';
 import { formatInteger, formatNumber } from '../../lib/formatting/format';
 import { LIFECYCLE_KEY, PLANNING_KEY } from '../../lib/statusKeys';
+import { businessDateOfIso } from '../../../shared/businessTime';
 import { ReadinessBadge } from '../readiness/ReadinessCard';
 import type { ReleaseReadiness } from '../../domain/readiness';
 import type { Language } from '../../types';
@@ -340,7 +341,7 @@ export function OverallProjectTable({
                   <td>{project.inputs.targetCompletionDate ?? '—'}</td>
                   <td className="num">{progress.ratio === null ? '—' : `${formatNumber(progress.ratio * 100, 2, lang)}%`}</td>
                   <td className="num">{formatInteger(progress.remaining, lang)}</td>
-                  <td>{project.updatedAt.slice(0, 10)}</td>
+                  <td>{businessDateOfIso(project.updatedAt)}</td>
                   <td className="num">{formatInteger(project.inputs.totalCases, lang)}</td>
                   <td className="num">
                     {formatInteger(progress.completed, lang)}/{formatInteger(progress.total, lang)}

@@ -1,6 +1,6 @@
 import type { LunchWindow, MinutesOfDay, QaInputs, ScheduleStatus } from '../../types';
 import { calculateTeamCapacity, lunchOverlapMinutes } from './capacity';
-import { WORK_LUNCH } from './workday';
+import { WORK_LUNCH, workingEpochDays } from './workday';
 
 /**
  * Advance `durationMinutes` of productive work from `from`, skipping any lunch
@@ -84,12 +84,23 @@ export function calculateScheduleStatus(
   now: MinutesOfDay,
   window?: { start: MinutesOfDay; lunch: LunchWindow },
   deadlineBufferMinutes?: number | null,
+  anchorEpochDay?: number,
 ): ScheduleStatus {
   const { totalCases, casesCompleted } = inputs;
   const startTime = window?.start ?? inputs.startTime;
   if (totalCases <= 0) return 'COMPLETED';
   if (casesCompleted >= totalCases) return 'COMPLETED';
-  if (now < startTime && casesCompleted === 0) return 'NOT_STARTED';
+  if (casesCompleted === 0) {
+    if (now < startTime) return 'NOT_STARTED';
+    // A project whose plan starts in the future has not begun, whatever the
+    // time of day is: today's capacity is not being consumed (the projection
+    // agrees — the implicit anchor day never counts before the first planned
+    // day), so it must not read as ahead/on-schedule/behind.
+    const firstPlannedDay = workingEpochDays(inputs.planningRows, inputs.startDate)[0];
+    if (anchorEpochDay !== undefined && firstPlannedDay !== undefined && anchorEpochDay < firstPlannedDay) {
+      return 'NOT_STARTED';
+    }
+  }
 
   const lunch: LunchWindow = window?.lunch ?? WORK_LUNCH;
   const capacityPerHour = calculateTeamCapacity(inputs.currentTesters, inputs.perHourPerTester);

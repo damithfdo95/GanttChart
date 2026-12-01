@@ -32,7 +32,7 @@ import {
 import { Field } from './Field';
 import { CsvFileButton } from './CsvFileButton';
 import { testrailDayFromCsv } from '../domain/testrail/csvImport';
-import { businessDate } from '../../shared/businessTime';
+import { businessClock, businessDate } from '../../shared/businessTime';
 import { decideImport, decideManualSave, detailedExecutionSummary, executionSourceLabelKey, executionSourceOf, withExecutionProvenance, type ExecutionSource, type ExecutionSourceRef } from '../domain/executionSource';
 
 interface DailyExecutionFormProps {
@@ -126,11 +126,14 @@ export function DailyExecutionForm({ lang, date: controlledDate, onDateChange, t
       testers: Math.max(0, Math.round(form.testers)),
     };
     const decision = decideManualSave(existing, built, new Date().toISOString());
+    // TOTAL-mode edits are cumulative numbers: an edit to an earlier day
+    // re-bases the following entry so recorded running totals are preserved.
+    const cumulative = { cumulative: mode === 'TOTAL' };
     if (decision.needsConfirmation && decision.replaces !== null) {
-      setPending({ replaces: decision.replaces, to: 'manual', run: () => saveDailyExecutionEntry(decision.entry) });
+      setPending({ replaces: decision.replaces, to: 'manual', run: () => saveDailyExecutionEntry(decision.entry, cumulative) });
       return;
     }
-    saveDailyExecutionEntry(decision.entry);
+    saveDailyExecutionEntry(decision.entry, cumulative);
   };
 
   const confirmPending = (): void => {
@@ -170,6 +173,7 @@ export function DailyExecutionForm({ lang, date: controlledDate, onDateChange, t
     const entry = applyTestRailDayToEntry(form, day, previous, mode);
     setForm(entry);
     // The imported numbers are TestRail's facts for this day: saved at once, stamped as TestRail's.
+    // In TOTAL mode the plan figures are cumulative, so an earlier-day import re-bases like a manual edit.
     saveDailyExecutionEntry(
       withExecutionProvenance(
         {
@@ -182,6 +186,7 @@ export function DailyExecutionForm({ lang, date: controlledDate, onDateChange, t
         new Date().toISOString(),
         ref,
       ),
+      { cumulative: mode === 'TOTAL' },
     );
     return merged;
   };
@@ -599,14 +604,15 @@ function seed(
   return base;
 }
 
-/** "10:42" for today, else "2026-10-07 10:42" (local time): when the figures were last written by their source. */
-function stampText(iso: string, now: Date = new Date()): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
+/** "10:42" for today, else "2026-10-07 10:42" (Asia/Tokyo business time — the app's day, not the machine's): when the figures were last written by their source. */
+function stampText(iso: string, nowMs: number = Date.now()): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return '';
+  const clock = businessClock(at);
   const p = (n: number): string => String(n).padStart(2, '0');
-  const time = `${p(d.getHours())}:${p(d.getMinutes())}`;
-  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  return sameDay ? time : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${time}`;
+  const time = `${p(Math.floor(clock.minutes / 60))}:${p(clock.minutes % 60)}`;
+  const sameDay = clock.date === businessClock(nowMs).date;
+  return sameDay ? time : `${clock.date} ${time}`;
 }
 
 /** Compact provenance line of the selected day: its source, when it was last written, the TestRail run, and the detailed-case counts. */

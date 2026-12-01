@@ -148,6 +148,7 @@ export function buildRecoveryBaseline(
             dailyOvertimeMinutes: ot,
             dayWindows: dayWindowsFromRows(inputs.planningRows, projectDayWindowDefaults(inputs)),
           }).bufferMinutes,
+      anchorEpochDay,
     ),
   };
 }

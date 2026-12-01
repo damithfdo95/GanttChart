@@ -253,6 +253,49 @@ export function applyDailyExecutionEntry<T extends QaInputs>(inputs: T, entry: D
   return { ...synced, dailyActuals: regenerateSnapshotsFromEntries(dailyExecuted) };
 }
 
+/** The per-status fields whose day values form the running totals (re-base set). */
+const CUMULATIVE_STATUS_KEYS = ['pass', 'fail', 'notApplicable', 'spo', 'blocked', 'retest', 'questioned'] as const;
+
+/**
+ * Save one day's execution entered as CUMULATIVE (total-mode) numbers.
+ *
+ * Editing an EARLIER day's recorded totals changes that day's delta; every
+ * LATER entry's implied running total must stay what was recorded, so the
+ * NEXT entry absorbs the inverse of the correction (its own — and therefore
+ * every later — cumulative-through-date is preserved; entries beyond the
+ * next keep their deltas). Example: day 1 = 10, day 2 = +10 (total 20);
+ * correcting day 1 to 15 re-bases day 2 to +5 so its total stays 20 —
+ * without the re-base the aggregate would silently read 25. A first-time
+ * save (no existing entry for the date) has nothing to re-base and behaves
+ * exactly like applyDailyExecutionEntry.
+ */
+export function applyCumulativeExecutionEdit<T extends QaInputs>(inputs: T, entry: DailyExecutionEntry): T {
+  const entries = inputs.dailyExecuted ?? [];
+  const existing = entryForDate(entries, entry.date);
+  let dailyExecuted = upsertDailyExecutionEntry(entries, entry);
+  if (existing !== null) {
+    const sorted = sortDailyExecuted(dailyExecuted);
+    const nextIndex = sorted.findIndex((e) => e.date > entry.date);
+    if (nextIndex !== -1) {
+      const target = sorted[nextIndex]!;
+      const adjusted: DailyExecutionEntry = { ...target };
+      let changed = false;
+      for (const key of CUMULATIVE_STATUS_KEYS) {
+        const shift = (existing[key] ?? 0) - (entry[key] ?? 0); // old delta − new delta
+        if (shift === 0) continue;
+        adjusted[key] = signedInt((target[key] ?? 0) + shift);
+        changed = true;
+      }
+      if (changed) {
+        sorted[nextIndex] = adjusted;
+        dailyExecuted = sorted;
+      }
+    }
+  }
+  const synced = syncActualsFromDailyExecuted({ ...inputs, dailyExecuted });
+  return { ...synced, dailyActuals: regenerateSnapshotsFromEntries(dailyExecuted) };
+}
+
 /**
  * Delete one day's entry (the UI delete action): drops the entry for the
  * date and recomputes the canonical projection exactly like a save —

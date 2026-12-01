@@ -44,7 +44,8 @@ import { useTenant } from '../../app/tenant-context';
 import { useReadiness } from '../readiness/useReadiness';
 import { buildSupervisorDailyOperations } from '../../domain/supervisorOperations';
 import { resolveQaPolicy } from '../../../shared/qaPolicy';
-import { businessDate } from '../../../shared/businessTime';
+import { businessDateOfIso } from '../../../shared/businessTime';
+
 import { persistWorkspaceAsync } from '../../lib/storage/db/persistenceBackend';
 import { XLSX_MIME } from '../../lib/statusKeys';
 
@@ -165,7 +166,7 @@ export function ReportsExport() {
         id: 'caseExecutionHistory',
         labelKey: 'tm.history.exportSheet',
         build: () => {
-          const events = (reportsApi.state.caseExecutions ?? []).filter((e) => (filters.dateFrom === null || e.executedAt.slice(0, 10) >= filters.dateFrom) && (filters.dateTo === null || e.executedAt.slice(0, 10) <= filters.dateTo));
+          const events = (reportsApi.state.caseExecutions ?? []).filter((e) => (filters.dateFrom === null || businessDateOfIso(e.executedAt) >= filters.dateFrom) && (filters.dateTo === null || businessDateOfIso(e.executedAt) <= filters.dateTo));
           return { sheet: caseExecutionHistorySheet(lang, events, reportsApi.state.scopes ?? [], reportsApi.state.testCases ?? [], reportsApi.state.rcsMembers ?? []), json: events };
         },
       },
@@ -173,7 +174,7 @@ export function ReportsExport() {
         id: 'detailedDailyExecution',
         labelKey: 'exec.detail.exportSheet',
         build: () => {
-          const events = (reportsApi.state.caseExecutions ?? []).filter((e) => (filters.dateFrom === null || e.executedAt.slice(0, 10) >= filters.dateFrom) && (filters.dateTo === null || e.executedAt.slice(0, 10) <= filters.dateTo));
+          const events = (reportsApi.state.caseExecutions ?? []).filter((e) => (filters.dateFrom === null || businessDateOfIso(e.executedAt) >= filters.dateFrom) && (filters.dateTo === null || businessDateOfIso(e.executedAt) <= filters.dateTo));
           const sheet = detailedDailyExecutionSheet(lang, reportsApi.state.projects, reportsApi.state.scopes ?? [], reportsApi.state.testCases ?? [], events, reportsApi.state.caseResults ?? []);
           return { sheet, json: sheet.rows };
         },
@@ -191,8 +192,8 @@ export function ReportsExport() {
             assignments: reportsApi.state.testerAssignments ?? [],
             members: reportsApi.state.rcsMembers ?? [],
             policy: resolveQaPolicy(reportsApi.state.settings.qaPolicy),
-            selectedDate: businessDate(),
-            today: businessDate(),
+            selectedDate: businessDateOfIso(new Date().toISOString()),
+            today: businessDateOfIso(new Date().toISOString()),
             nowIso: new Date().toISOString(),
           });
           const sheet = supervisorDailyOperationsSheet(lang, ops);

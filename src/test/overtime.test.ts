@@ -145,7 +145,7 @@ describe('calculateWorkdayProjection with overtime', () => {
     expect(result.bufferMinutes).toBe(1440 - 30);
   });
 
-  it('an anchored projection on an unlisted business day counts today (no rows at all)', () => {
+  it('an anchored projection BEFORE the plan start does not consume today (future-start project)', () => {
     const anchor = { epochDay: epoch(MON), timeOfDay: 10 * 60 };
     const result = calculateWorkdayProjection({
       totalCases: 20,
@@ -156,8 +156,9 @@ describe('calculateWorkdayProjection with overtime', () => {
       endDate: null,
       anchor,
     });
-    // 20 cases / 20 per hour = 1h → fits today from 10:00 (implicit day).
-    expect(result.expectedFinish).toEqual({ epochDay: epoch(MON), time: 11 * 60 });
+    // 20 cases / 20 per hour = 1h. The plan starts Wednesday, so Monday's
+    // window is NOT consumed: the work runs Wednesday from the window start.
+    expect(result.expectedFinish).toEqual({ epochDay: epoch(WED), time: 10 * 60 });
   });
 });
 

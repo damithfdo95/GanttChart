@@ -6,9 +6,12 @@ import {
   calculateProductiveElapsedTime,
   calculateScheduleStatus,
 } from '../lib/calculations/schedule';
-import type { QaInputs } from '../types';
+import { parseDate } from '../lib/dates/dates';
+import type { QaInputs, PlanningRow } from '../types';
 
 const LUNCH = { start: 12 * 60, end: 13 * 60 };
+
+const planningRow = (date: string): PlanningRow => ({ id: `row-${date}`, date, plannedTesters: 4, absentTesters: 0, nonWorkingDay: false, note: '' });
 
 describe('calculateExpectedFinish (§13)', () => {
   it('13:00 + 1.125h → 14:07 (floored display)', () => {
@@ -91,6 +94,18 @@ describe('calculateScheduleStatus (§16)', () => {
 
   it('NOT_STARTED before start with no progress', () => {
     expect(calculateScheduleStatus(base, 8 * 60)).toBe('NOT_STARTED');
+  });
+
+  it('NOT_STARTED while the plan has not begun, even after the daily start time', () => {
+    // A project whose first planned day is in the future has not started,
+    // whatever the clock says: today's capacity is not being consumed (the
+    // projection agrees), so it must not read as ahead/on-schedule/behind.
+    // (2026-10-06/07 are business days; 2026-10-05 is the Monday "today".)
+    const future = { ...base, startDate: '2026-10-06', planningRows: [planningRow('2026-10-06'), planningRow('2026-10-07')] };
+    expect(calculateScheduleStatus(future, 10 * 60, undefined, 90, parseDate('2026-10-05') ?? undefined)).toBe('NOT_STARTED');
+    expect(calculateScheduleStatus(future, 16 * 60, undefined, -60, parseDate('2026-10-05') ?? undefined)).toBe('NOT_STARTED');
+    // Once work exists, the status is progress-based even before the first day (defensive).
+    expect(calculateScheduleStatus({ ...future, casesCompleted: 1 }, 10 * 60, undefined, 90, parseDate('2026-10-05') ?? undefined)).not.toBe('NOT_STARTED');
   });
 
   it('COMPLETED takes priority over other states', () => {

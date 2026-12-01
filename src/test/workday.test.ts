@@ -105,6 +105,55 @@ describe('workingEpochDays', () => {
   });
 });
 
+describe('future-start projects (the anchor before the plan start)', () => {
+  const epoch = (d: string): number => parseDate(d)!;
+
+  it('an anchor before the plan starts consumes NOTHING today: the finish lands on the first planned day', () => {
+    const days = workingEpochDays([row(D2), row(D3)], D2);
+    // 60 minutes of work with the anchor on D1 — a business day, but BEFORE the
+    // plan's start date: the project has not begun, so today's window is not
+    // consumed (previously the finish wrongly landed on D1 at 10:00).
+    const finish = advanceOverWorkDays(60, days, D2, 9 * 60, { epochDay: epoch(D1), timeOfDay: 9 * 60 });
+    expect(finish).toEqual({ epochDay: epoch(D2), time: 10 * 60 });
+  });
+
+  it('an anchor at/after the plan start still counts today (the implicit day is preserved)', () => {
+    const days = workingEpochDays([row(D1), row(D3)], D1);
+    // The anchor falls on D2, an unlisted business day AFTER the plan start:
+    // today's remaining window still counts (the anchor-day rule, unchanged).
+    const finish = advanceOverWorkDays(60, days, D1, 9 * 60, { epochDay: epoch(D2), timeOfDay: 9 * 60 });
+    expect(finish).toEqual({ epochDay: epoch(D2), time: 10 * 60 });
+  });
+
+  it('the capacity window counts only planned days before the plan starts', () => {
+    const result = calculateWorkdayProjection({
+      totalCases: 100,
+      currentTesters: 8,
+      perHourPerTester: 4,
+      planningRows: [row(D2)],
+      startDate: D2,
+      endDate: D2,
+      anchor: { epochDay: epoch(D1), timeOfDay: 9 * 60 },
+    });
+    expect(result.workingDaysToTarget).toBe(1); // only D2 — the anchor day contributes nothing
+    expect(result.productiveHours).toBe(7.5);
+  });
+
+  it('the capacity window still includes the anchor day when the plan has started', () => {
+    const result = calculateWorkdayProjection({
+      totalCases: 100,
+      currentTesters: 8,
+      perHourPerTester: 4,
+      planningRows: [row(D2)],
+      startDate: D2,
+      endDate: D2,
+      anchor: { epochDay: epoch(D2), timeOfDay: 9 * 60 },
+    });
+    expect(result.workingDaysToTarget).toBe(1); // the listed anchor day itself
+    expect(result.productiveHours).toBe(7.5); // 9:00 → 17:30 (anchored at the window start)
+  });
+});
+
 describe('advanceOverWorkDays', () => {
   const days = workingEpochDays([row(D1), row(D2), row(D3)], D1);
 

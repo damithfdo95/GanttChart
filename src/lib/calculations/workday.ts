@@ -268,10 +268,15 @@ export function advanceOverWorkDays(
   const anchorDay = anchor === undefined ? Number.NEGATIVE_INFINITY : anchor.epochDay;
   const upcoming = workingDays.filter((day) => day >= anchorDay);
   // Implicit anchor day: a business day that is not listed as a planning row
-  // still counts with its remaining window — the team is working today. A
-  // day explicitly flagged non-working (offDays) stays off.
+  // still counts with its remaining window — the team is working today — but
+  // ONLY once the plan has started (anchor at/after the plan start): before
+  // the start date the project has not begun, so today's window is not
+  // consumed (a future-start project must not project as if work started
+  // today). A day explicitly flagged non-working (offDays) stays off.
+  const startEpoch = parseDate(fallbackStart);
   const anchorImplicit =
     anchor !== undefined &&
+    (startEpoch === null || anchor.epochDay >= startEpoch) &&
     anchor.epochDay !== upcoming[0] &&
     !isNonWorkingCalendarDay(anchor.epochDay) &&
     !offDays.includes(anchor.epochDay);
@@ -379,10 +384,14 @@ export function calculateWorkdayProjection(input: WorkdayProjectionInput): Workd
   // still has work time left (before its effective window end). Like the walk
   // in advanceOverWorkDays, a business-day anchor without a planning row is
   // included implicitly so today's remaining time is never dropped — unless
-  // its row is explicitly flagged non-working.
+  // its row is explicitly flagged non-working, or the plan has not started
+  // yet (an anchor before the plan's start date consumes nothing: a
+  // future-start project is not "on schedule because today is spare").
+  const startEpoch = parseDate(input.startDate);
   const anchorImplicit =
     anchor !== null &&
     anchorDay !== null &&
+    (startEpoch === null || anchorDay >= startEpoch) &&
     !workingDays.includes(anchorDay) &&
     !isNonWorkingCalendarDay(anchorDay) &&
     !offDays.includes(anchorDay);
