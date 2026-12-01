@@ -539,7 +539,7 @@ export function AnalysisTab({ lang, project }: { lang: Language; project: Projec
                 <th scope="col">{t(lang, 'tm.analysis.col.testedBy')}</th>
                 <th scope="col">{t(lang, 'tm.analysis.col.date')}</th>
                 <th scope="col">{t(lang, 'tm.analysis.card.executed')}</th>
-                <th scope="col">Retest</th>
+                <th scope="col">{t(lang, 'tm.analysis.status.retest')}</th>
               </tr>
             </thead>
             <tbody>

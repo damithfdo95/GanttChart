@@ -111,6 +111,9 @@ connection exists.
   `https://your-site.atlassian.net`), **Type** (Auto — detected from the URL host —, Cloud or
   Data Center), **Email** (Cloud only) and **API token / PAT**, and an optional **Proxy URL**.
   The **Test Connection** button verifies the setup before any import screen uses it.
+  In a SHARED WORKSPACE the connection is configured once for the whole workspace and the
+  credential is stored SERVER-SIDE (AES-GCM encrypted, never in the browser or a backup);
+  the local (single-browser) connection above keeps its credential on the SV's own device only.
 * **Case import**: pick a JQL (prefilled with `project = XXX ORDER BY updated DESC`), fetch,
   review the preview (case key, JIRA key, title), then confirm. Issues are mapped to Test Cases
   in the scope selected on the Cases tab: the title comes from the summary, the priority from
@@ -127,12 +130,13 @@ connection exists.
   directly. Cloud integrations therefore need the **Proxy URL** (a small forwarder such as the
   Cloudflare Worker in this repo) that receives the original JIRA path and forwards it. Data
   Center works directly (Bearer PAT). The import button is limited to SVs in both places.
-* **Credentials stay local**: the connection (token included) is stored with the local settings
-  in this browser only — never in the shared workspace and never synced. Errors show a
+* **Credentials**: the LOCAL connection (token included) is stored with the local settings
+  in this browser only — never in the shared workspace and never synced. A SHARED-WORKSPACE
+  connection is stored server-side, AES-GCM encrypted (see Settings). Errors show a
   per-kind localized hint (CORS → configure the proxy, auth → check the token, rate limit →
   wait, …); the stable technical message is appended for diagnosis and contains no credential.
 
-Try it locally (needs Node 22; uses the real Workers runtime, no Cloudflare account):
+Try it locally (uses the real Workers runtime, no Cloudflare account):
 
 ```powershell
 npm run build
@@ -144,10 +148,10 @@ npm run dev -- --env dev          # http://127.0.0.1:8787  (local identity, loop
 Open `http://127.0.0.1:8787` and `http://localhost:8787` — two different browser
 origins behave like two people's computers.
 
-Tests: `npm run test` (app, Node 20/22) · `cd worker && npm run test` (Worker unit
+Tests: `npm run test` (app, Node 18+; CI uses Node 20) · `cd worker && npm run test` (Worker unit
 tests, the real-runtime Durable Object and WebSocket tests, and the production-configuration
-simulation) · `cd worker && npm run typecheck` (needs `npm run build` first because of the
-pre-deployment guard) · `cd worker && npm run validate` (guard + deploy dry-run, uploads nothing).
+simulation) · `cd worker && npm run typecheck` (generates its own runtime types; no app build
+needed) · `cd worker && npm run validate` (guard + deploy dry-run, uploads nothing).
 
 ## Requirements
 

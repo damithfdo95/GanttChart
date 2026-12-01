@@ -50,11 +50,9 @@ function SaveStatusIndicator() {
   const persistence = usePersistenceCtx();
   const lang = app.state.language;
   if (persistence.status !== 'error') return null;
-  const labelKey: TranslationKey =
-    persistence.status === 'error' ? 'save.error' : persistence.status === 'saving' ? 'save.saving' : 'save.saved';
   return (
     <span className="save-status save-error" role="status">
-      <span aria-hidden="true">⚠</span> {t(lang, labelKey)}
+      <span aria-hidden="true">⚠</span> {t(lang, 'save.error')}
     </span>
   );
 }

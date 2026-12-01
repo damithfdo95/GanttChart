@@ -774,14 +774,6 @@ export class RegistryStore {
     });
   }
 
-  renameTenant(tenantId: string, rawName: string, now: string): Reg<TenantRow> {
-    const name = normalizeTenantName(rawName);
-    if (name === null) return fail('invalid_name');
-    if (this.getTenant(tenantId) === null) return fail('not_found');
-    this.storage.sql.exec(`UPDATE tenants SET name = ?, updated_at = ? WHERE id = ?`, name, now, tenantId);
-    return ok(this.getTenant(tenantId)!);
-  }
-
   /** Only an active tenant can change mode (not while disabled or being deleted). */
   setStorageMode(tenantId: string, mode: StorageMode, actor: AuditActor, now: string): Reg<TenantRow> {
     const tenant = this.getTenant(tenantId);

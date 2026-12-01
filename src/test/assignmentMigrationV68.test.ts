@@ -13,7 +13,7 @@ function asg(input: Omit<TesterProjectAssignment, 'id' | 'active'>): TesterProje
 }
 
 /**
- * V6.8 §11  ELegacy assignment migration: testerName records gain a stable
+ * V6.8 §11 — Legacy assignment migration: testerName records gain a stable
  * memberId only when the name matches exactly one member. Unmatched records
  * are preserved; ambiguous records are flagged, never guessed.
  */
@@ -65,7 +65,7 @@ describe('V6.8 assignment migration', () => {
     expect(result.assignments).toHaveLength(1);
     const migrated = result.assignments[0];
     expect(migrated.memberId).toBe('USER0003');
-    // Everything else is preserved verbatim  Enothing is rewritten or removed.
+    // Everything else is preserved verbatim — nothing is rewritten or removed.
     expect(migrated.id).toBe(original.id);
     expect(migrated.testerName).toBe('Yamauchi Kentaro'); // legacy data preserved
     expect(migrated.team).toBe('RCS');
@@ -166,7 +166,7 @@ describe('V6.8 member-based assignments', () => {
   });
 
   it('inactive members keep matching their historical assignments (visibility, §9)', () => {
-    // A deactivated member's PAST assignment still resolves  Einactive only
+    // A deactivated member's PAST assignment still resolves — inactive only
     // removes the member from NEW assignment selectors (activeMembers).
     const assignments = [
       asg({ projectId: 'PRJ-001', memberId: 'USER0003', startDate: '2026-07-01', endDate: '2026-07-31' }),

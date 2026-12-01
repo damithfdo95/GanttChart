@@ -133,8 +133,10 @@ async function jiraSearch(ctx: Ctx, p: MemberPrincipal, jql: string, maxTotal: n
       if (page.length === 0) nextPageToken = undefined;
     } while (nextPageToken !== undefined && issues.length < maxTotal);
     return { ok: true, issues };
-  } catch (error) {
-    return { ok: false, response: problem(502, error instanceof Error && error.name === 'AbortError' ? 'unreachable' : 'unreachable') };
+  } catch {
+    // Upstream unreachable (connection refused, DNS, timeout) or an invalid
+    // response: the same stable code either way — the log carries the detail.
+    return { ok: false, response: problem(502, 'unreachable') };
   }
 }
 

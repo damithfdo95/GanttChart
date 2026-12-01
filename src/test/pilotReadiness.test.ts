@@ -230,7 +230,10 @@ describe('local save failures are never reported as success', () => {
     const contexts = read('src/app/state-contexts.tsx');
     expect(contexts).toMatch(/\} else \{\s*\/\/ Storage failed[^\n]*\n\s*setStatus\('error'\);/);
     const app = read('src/app/App.tsx');
-    expect(app).toContain("persistence.status === 'error' ? 'save.error'");
+    // The indicator renders ONLY on a persistence error and then always the
+    // "Save failed" label (never "Saved"/"Saving").
+    expect(app).toContain("if (persistence.status !== 'error') return null;");
+    expect(app).toContain("t(lang, 'save.error')");
     expect(dict('en')['save.error']).toBe('Save failed');
   });
 });

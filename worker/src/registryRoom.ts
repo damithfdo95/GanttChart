@@ -218,10 +218,6 @@ export class RegistryRoom extends DurableObject<Env> {
     return mapReg(this.store.setStorageMode(tenantId, mode, actor, this.now()), toTenantDto);
   }
 
-  async renameTenant(tenantId: string, name: string): Promise<Reg<TenantDto>> {
-    return mapReg(this.store.renameTenant(tenantId, name, this.now()), toTenantDto);
-  }
-
   async requestDeletion(tenantId: string, requestedByUserId: string): Promise<Reg<TenantDto>> {
     return mapReg(this.store.requestDeletion({ tenantId, requestedByUserId, now: this.now() }), toTenantDto);
   }

@@ -206,7 +206,18 @@ describe('repository and configuration baseline', () => {
     const hits: string[] = [];
     for (const f of files) {
       if (/package-lock\.json$|\.(png|jpg|jpeg|webp|ico|woff2?)$/i.test(f)) continue;
-      const text = readFileSync(join(root, f), 'utf8');
+      // One bounded retry: reading ~1000 files while the suite's parallel
+      // workers run can transiently fail on Windows (handle/permission
+      // pressure). A persistent read failure still fails the test.
+      let text: string | null = null;
+      for (let attempt = 0; attempt < 2 && text === null; attempt++) {
+        try {
+          text = readFileSync(join(root, f), 'utf8');
+        } catch {
+          if (attempt > 0) throw new Error(`unreadable tracked file: ${f}`);
+        }
+      }
+      if (text === null) continue;
       for (const [label, re] of patterns) if (re.test(text)) hits.push(`${f}: ${label}`);
     }
     expect(hits).toEqual([]);

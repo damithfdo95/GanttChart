@@ -6,12 +6,15 @@ A high-level map. Details: [CLOUD_ARCHITECTURE.md](CLOUD_ARCHITECTURE.md) (desig
 ```
  Browser (React + TypeScript, Vite)                     Cloudflare
  ┌───────────────────────────────────┐   HTTPS/WS   ┌──────────────────────────────────────────┐
- │ screens ── domain (pure selectors)│◄────────────►│ Worker (index.ts): Access JWT → registry │
+ │ screens ── domain (pure selectors)│◄────────────►│ Worker (index.ts): session → registry   │
  │ local DB (IndexedDB) / sync client│              │  → principal → permission → tenant room  │
  └───────────────┬───────────────────┘              │ RegistryRoom (DO): accounts, tenants     │
-                 │ authenticated connector requests  │ WorkspaceRoom (DO, one per tenant):      │
-                 ▼                                  │  SQLite record store + revisions         │
-        jira-proxy / testrail-proxy ──► JIRA / TestRail └──────────────────────────────────────────┘
+                 │ shared mode: same-origin /api/    │ WorkspaceRoom (DO, one per tenant):      │
+                 ▼ integrations (credentials         │  SQLite record store + revisions         │
+                 │ server-side, AES-GCM)             └──────────────────────────────────────────┘
+                 │ local mode: direct / proxy
+                 ▼
+        jira-proxy / testrail-proxy (LEGACY) ──► JIRA / TestRail
 ```
 
 - **Frontend** (`src/`): screens in `src/features/*`; business logic is pure and lives in `src/domain/*` and `src/lib/*` (readiness,
@@ -29,8 +32,13 @@ A high-level map. Details: [CLOUD_ARCHITECTURE.md](CLOUD_ARCHITECTURE.md) (desig
 - **Role model**: Super Admin (control plane, no QA data), SV (manages the workspace), Tester (assigned work only). See SECURITY.md.
 - **Test Management**: scopes → test cases → case results and an append-only `caseExecution` history; daily aggregates can be
   reconciled from case history only by an explicit, previewed SV action.
-- **Integrations**: JIRA and TestRail clients run in the browser against a configured address (normally a proxy Worker). Credentials
-  are device-local. TestRail case import uses `get_cases/{project_id}&suite_id={suite_id}` (project resolved from the run or
-  `get_suite`), paged, idempotent by TestRail case id.
+- **Integrations**: in a SHARED WORKSPACE, JIRA runs through the Worker's same-origin connector
+  (`/api/integrations/*`; the credential is stored server-side, AES-GCM encrypted, and ADF
+  descriptions are flattened with the same rules as the browser). In LOCAL mode the JIRA and
+  TestRail clients run in the browser against a configured address (a proxy Worker is optional —
+  the legacy `jira-proxy`/`testrail-proxy` are only needed for JIRA Cloud's missing CORS headers),
+  with device-local credentials. TestRail case import uses
+  `get_cases/{project_id}&suite_id={suite_id}` (project resolved from the run or `get_suite`),
+  paged, idempotent by TestRail case id.
 - **Backups**: a versioned JSON file (see [BACKUP_FORMAT.md](BACKUP_FORMAT.md)); integration credentials and notification
   acknowledgments are never included.
