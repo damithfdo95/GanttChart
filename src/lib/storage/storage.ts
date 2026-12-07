@@ -198,7 +198,9 @@ export function isTesterTestRailCaseSnapshot(v: unknown): v is TesterTestRailCas
     isNonNegativeNumber(r.casesCustom) &&
     Array.isArray(r.runIds) &&
     r.runIds.every((x) => typeof x === 'number') &&
-    typeof r.capturedAt === 'string'
+    typeof r.capturedAt === 'string' &&
+    // Backfill provenance is optional so live-captured rows stay valid.
+    (r.backfilled === undefined || typeof r.backfilled === 'boolean')
   );
 }
 

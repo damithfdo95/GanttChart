@@ -561,6 +561,14 @@ export interface TesterTestRailCaseSnapshot {
   runIds: number[];
   /** ISO timestamp of the capture. */
   capturedAt: string;
+  /**
+   * True when this row was RECONSTRUCTED from TestRail's result history
+   * (the backfill), not captured live: the counts are that day's EXECUTIONS,
+   * not the full assigned-case state, and Untested was unknowable (stored 0,
+   * shown "—"). A real snapshot never carries this flag and is never
+   * overwritten by a backfill.
+   */
+  backfilled?: boolean;
 }
 
 export type QaFieldName = keyof QaInputs;

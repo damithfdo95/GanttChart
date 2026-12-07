@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { TestRailStatusRow, TestRailTestRow, TestRailUser } from '../../shared/testrail';
+import type { TestRailResultRow, TestRailStatusRow, TestRailTestRow, TestRailUser } from '../../shared/testrail';
 import { detectNotApplicableStatusId, isNotApplicableStatusName } from '../../shared/testrail';
 import type { ExternalIdentity, RcsMember, TesterTestRailCaseSnapshot } from '../types';
 import {
+  backfillSnapshotDays,
   buildCaseSnapshotDay,
   countAssignedCasesByTester,
+  dailyCaptureDecision,
+  mergeBackfilledCaseSnapshots,
   mergeTesterCaseSnapshots,
+  nextEndOfDayMs,
   snapshotStatusClassifier,
 } from '../domain/testrail/caseSnapshot';
+import { tokyoDayStartUnix } from '../domain/testrail';
+import { isTesterTestRailCaseSnapshot } from '../lib/storage/storage';
 
 // ---- fixtures ----------------------------------------------------------------
 
@@ -245,5 +251,122 @@ describe('mergeTesterCaseSnapshots', () => {
     const merged = mergeTesterCaseSnapshots(existing, 'PRJ-001', day, '2026-11-30T01:00:00Z');
     expect(merged.some((r) => r.id === 'old-1')).toBe(true);
     expect(merged.some((r) => r.id === 'old-2')).toBe(true);
+  });
+});
+
+// ---- Daily capture policy (the 21:00 end-of-day refresh) -------------------------------
+
+describe('dailyCaptureDecision', () => {
+  const clock = (date: string, minutes: number): { date: string; minutes: number } => ({ date, minutes });
+
+  it('captures when today has no snapshot, whatever the time', () => {
+    expect(dailyCaptureDecision(clock('2026-12-01', 9 * 60), false, false)).toBe('capture');
+    expect(dailyCaptureDecision(clock('2026-12-01', 22 * 60), false, false)).toBe('capture');
+    expect(dailyCaptureDecision(clock('2026-12-01', 22 * 60), false, true)).toBe('capture');
+  });
+
+  it('never auto-refreshes an existing snapshot before 21:00, and refreshes it once at/after 21:00', () => {
+    expect(dailyCaptureDecision(clock('2026-12-01', 20 * 60 + 59), true, false)).toBe('skip');
+    expect(dailyCaptureDecision(clock('2026-12-01', 21 * 60), true, false)).toBe('endOfDayRefresh');
+    expect(dailyCaptureDecision(clock('2026-12-01', 23 * 60), true, false)).toBe('endOfDayRefresh');
+    // Once per session per date: a second check the same evening stays idle.
+    expect(dailyCaptureDecision(clock('2026-12-01', 23 * 60), true, true)).toBe('skip');
+  });
+});
+
+describe('nextEndOfDayMs', () => {
+  it('targets today 21:00 Tokyo before it, tomorrow 21:00 after it', () => {
+    // 2026-12-01 10:00 JST = 01:00 UTC → next is today 21:00 JST = 12:00 UTC.
+    expect(nextEndOfDayMs(Date.parse('2026-12-01T01:00:00Z'))).toBe(Date.parse('2026-12-01T12:00:00Z'));
+    // 2026-12-01 22:30 JST = 13:30 UTC → next is tomorrow 21:00 JST.
+    expect(nextEndOfDayMs(Date.parse('2026-12-01T13:30:00Z'))).toBe(Date.parse('2026-12-02T12:00:00Z'));
+    // Exactly 21:00 JST has passed the moment: the next target is tomorrow's.
+    expect(nextEndOfDayMs(Date.parse('2026-12-01T12:00:00Z'))).toBe(Date.parse('2026-12-02T12:00:00Z'));
+  });
+});
+
+// ---- History backfill (Phase 4: past days from result history) --------------------------
+
+const DAY1 = '2026-11-10';
+const DAY2 = '2026-11-11';
+const DAY1_START = tokyoDayStartUnix(DAY1) as number;
+
+const result = (over: Partial<TestRailResultRow> = {}): TestRailResultRow => ({
+  id: 1,
+  testId: 100,
+  runId: 9001,
+  statusId: 1,
+  createdOn: DAY1_START + 3_600, // 01:00 Tokyo on DAY1
+  createdBy: 5,
+  assignedToId: 5,
+  ...over,
+});
+
+describe('backfillSnapshotDays', () => {
+  it('reconstructs per-day executed counts per assigned tester (latest result per test, N/A custom included, untested skipped)', () => {
+    const results = [
+      result({ id: 1, testId: 100, assignedToId: 5, statusId: 1, createdOn: DAY1_START + 3_600 }),
+      // Same test re-run later the same day: only the LATEST counts.
+      result({ id: 2, testId: 100, assignedToId: 5, statusId: 5, createdOn: DAY1_START + 7_200 }),
+      result({ id: 3, testId: 101, assignedToId: 5, statusId: 6, createdOn: DAY1_START + 8_600 }),
+      result({ id: 4, testId: 102, assignedToId: 7, statusId: 4, createdOn: DAY1_START + 9_000 }),
+      // An untested "result" is not an execution: skipped.
+      result({ id: 5, testId: 103, assignedToId: 5, statusId: 3, createdOn: DAY1_START + 9_600 }),
+      // Next day: grouped separately.
+      result({ id: 6, testId: 104, assignedToId: 5, statusId: 1, createdOn: DAY1_START + 86_400 + 3_600 }),
+    ];
+    const days = backfillSnapshotDays(results, USERS, STATUS_NA, undefined, DAY1, DAY2, MEMBERS, IDENTITIES);
+    expect(days.map((d) => d.date)).toEqual([DAY1, DAY2]);
+    const day1 = days[0]?.rows.find((r) => r.testrailUserId === 5);
+    expect(day1).toMatchObject({ total: 2, failed: 1, notApplicable: 1, passed: 0, untested: 0, memberId: 'USER0001' });
+    expect(days[0]?.rows.find((r) => r.testrailUserId === 7)).toMatchObject({ total: 1, retest: 1, memberId: 'USER0002' });
+    const day2 = days[1]?.rows.find((r) => r.testrailUserId === 5);
+    expect(day2).toMatchObject({ total: 1, passed: 1 });
+  });
+
+  it('produces no day without results, and rejects invalid ranges', () => {
+    expect(backfillSnapshotDays([], USERS, STATUS_NA, undefined, DAY1, DAY2)).toEqual([]);
+    const one = backfillSnapshotDays([result()], USERS, STATUS_NA, undefined, DAY1, DAY2);
+    expect(one.map((d) => d.date)).toEqual([DAY1]);
+    expect(backfillSnapshotDays([result()], USERS, STATUS_NA, undefined, DAY2, DAY1)).toEqual([]); // reversed
+    expect(backfillSnapshotDays([result()], USERS, STATUS_NA, undefined, '2026-13-99', DAY2)).toEqual([]); // malformed
+  });
+
+  it('attributes to the assignee at result time and keeps the unassigned bucket', () => {
+    const results = [
+      result({ id: 1, testId: 100, assignedToId: null, statusId: 5, createdOn: DAY1_START + 3_600 }),
+    ];
+    const [day] = backfillSnapshotDays(results, USERS, STATUS_NA, undefined, DAY1, DAY1, MEMBERS, IDENTITIES);
+    expect(day?.rows).toHaveLength(1);
+    expect(day?.rows[0]).toMatchObject({ testrailUserId: null, total: 1, failed: 1 });
+  });
+});
+
+describe('mergeBackfilledCaseSnapshots', () => {
+  it('fills only dates with no REAL snapshot, is idempotent, and marks rows backfilled', () => {
+    const results = [
+      result({ id: 1, testId: 100, assignedToId: 5, statusId: 1, createdOn: DAY1_START + 3_600 }),
+      result({ id: 2, testId: 104, assignedToId: 5, statusId: 5, createdOn: DAY1_START + 86_400 + 3_600 }),
+    ];
+    const days = backfillSnapshotDays(results, USERS, STATUS_NA, undefined, DAY1, DAY2, MEMBERS, IDENTITIES);
+    expect(days.map((d) => d.date)).toEqual([DAY1, DAY2]);
+    // DAY2 has a real (live-captured) row: it must never be touched.
+    const real = snapshot({ id: 'real-1', date: DAY2, testrailUserId: 5, casesTotal: 42 });
+    const first = mergeBackfilledCaseSnapshots([real], 'PRJ-001', days, [9001], '2026-12-01T00:00:00Z');
+    expect(first.skippedDays).toBe(1);
+    expect(first.records.find((r) => r.id === 'real-1')?.casesTotal).toBe(42);
+    const backfilled = first.records.filter((r) => r.backfilled === true);
+    expect(backfilled.map((r) => r.date)).toEqual([DAY1]);
+    expect(backfilled[0]).toMatchObject({ testrailUserId: 5, casesTotal: 1, casesPassed: 1, casesUntested: 0, memberId: 'USER0001' });
+    // Re-running the same backfill replaces the reconstructed day, keeps ids stable.
+    const again = mergeBackfilledCaseSnapshots(first.records, 'PRJ-001', days, [9001], '2026-12-02T00:00:00Z');
+    expect(again.records.filter((r) => r.backfilled === true).map((r) => r.id)).toEqual(backfilled.map((r) => r.id));
+    expect(again.records.find((r) => r.id === 'real-1')).toBeDefined();
+  });
+
+  it('keeps the storage guard happy: a backfilled record passes the persisted-shape check', () => {
+    const days = backfillSnapshotDays([result()], USERS, STATUS_NA, undefined, DAY1, DAY1, MEMBERS, IDENTITIES);
+    const { records } = mergeBackfilledCaseSnapshots([], 'PRJ-001', days, [9001], '2026-12-01T00:00:00Z');
+    for (const record of records) expect(isTesterTestRailCaseSnapshot(record)).toBe(true);
   });
 });

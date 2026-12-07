@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useReportsStateCtx } from '../../../app/state-contexts';
+import { useAccess } from '../../../app/access';
 import { createTestRailClient } from '../../../lib/testrail/client';
 import type { TestRailClientError, TestRailRunProgress } from '../../../../shared/testrail';
 import type { TestScope } from '../../../domain/testManagement';
+import { useTesterCaseSnapshotCapture } from '../../performance/useTesterCaseSnapshotCapture';
 
 /**
  * Live TestRail progress of a project's linked scopes, for the Dashboard's
@@ -19,6 +21,13 @@ import type { TestScope } from '../../../domain/testManagement';
  *  - The connection is the DEVICE-LOCAL TestRail connection; without one
  *    the refresh reports the typed `notConfigured` error so the UI can
  *    point at Settings → TestRail Integration instead of showing nothing.
+ *
+ * Side channel (the only deliberate write): every SUCCESSFUL refresh also
+ * offers the day's assigned-case snapshot a save (`maybeCaptureToday` —
+ * deduped per date, SV only). The Dashboard is the app's landing screen, so
+ * a session left open keeps saving the new day's snapshot even across
+ * midnight, and days when nobody opens the Performance page still
+ * accumulate history.
  */
 
 /** How often the live status re-fetches itself (ms). */
@@ -48,6 +57,12 @@ export interface TestRailExecutionStatus {
 
 export function useTestRailScopeProgress(scopes: readonly TestScope[]): TestRailExecutionStatus {
   const reports = useReportsStateCtx();
+  const access = useAccess();
+  // The Dashboard mounts this hook: instantiating the capture lane here
+  // means opening the DASHBOARD (the app's landing screen) already saves
+  // the day's assigned-case snapshot — nobody needs to open the Performance
+  // page for history to accumulate.
+  const snapshot = useTesterCaseSnapshotCapture(access.canManage);
   const conn = reports.state.settings.testrail;
   const [lines, setLines] = useState<readonly TestRailScopeProgressLine[] | null>(null);
   const [error, setError] = useState<TestRailClientError | null>(null);
@@ -74,12 +89,15 @@ export function useTestRailScopeProgress(scopes: readonly TestScope[]): TestRail
       );
       setLines(next);
       setFetchedAt(new Date().toISOString());
+      // The daily assigned-case snapshot rides along on every successful
+      // refresh (a no-op once the day's snapshot exists).
+      void snapshot.maybeCaptureToday();
     } catch (e) {
       setError(e as TestRailClientError);
     } finally {
       setLoading(false);
     }
-  }, [conn, scopes]);
+  }, [conn, scopes, snapshot]);
 
   // Keep the live status current by itself: fetch once when the section
   // mounts (a connection exists and the project has linked active scopes),

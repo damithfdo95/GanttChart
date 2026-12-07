@@ -1,13 +1,11 @@
 import { useMemo, useState } from 'react';
 import type { Language, ProjectRecord, RcsMember, TesterTestRailCaseSnapshot } from '../../types';
 import { t } from '../../i18n';
-import { formatDate, todayEpochDays } from '../../lib/dates/dates';
+import { businessDate } from '../../../shared/businessTime';
 import { formatInteger } from '../../lib/formatting/format';
 import { projectDisplayName } from '../../domain/projects';
 import { useAccess } from '../../app/access';
-import { useTesterCaseSnapshotCapture } from './useTesterCaseSnapshotCapture';
-
-interface AssignedCasesTabProps {
+import { useTesterCaseSnapshotCapture } from './useTesterCaseSnapshotCapture';interface AssignedCasesTabProps {
   lang: Language;
   projects: readonly ProjectRecord[];
   members: readonly RcsMember[];
@@ -31,14 +29,19 @@ interface SnapshotRow {
  *
  * A snapshot is the linked plan/run's state AT CAPTURE TIME. TestRail has
  * no "state of yesterday" API — the history exists only because one
- * snapshot is saved each day (auto-captured when this tab opens, or with
- * the capture button; a re-capture corrects the same day).
+ * snapshot is saved each day (auto-captured when the Dashboard or this tab
+ * is opened, or with the capture button; a re-capture corrects the same
+ * day). Dates before the first capture can be RECONSTRUCTED with the
+ * backfill (approximate: executed counts, Untested unknown), and are
+ * marked as backfilled wherever they display.
  */
 export function AssignedCasesTab({ lang, projects, members, projectScope, activeProjectId }: AssignedCasesTabProps) {
   const access = useAccess();
-  const capture = useTesterCaseSnapshotCapture(lang, access.canManage);
-  const today = formatDate(todayEpochDays());
+  const capture = useTesterCaseSnapshotCapture(access.canManage);
+  const today = businessDate();
   const [selectedDate, setSelectedDate] = useState('');
+  const [backfillFrom, setBackfillFrom] = useState('');
+  const [backfillTo, setBackfillTo] = useState(today);
 
   const scoped = useMemo<SnapshotRow[]>(
     () =>
@@ -96,6 +99,9 @@ export function AssignedCasesTab({ lang, projects, members, projectScope, active
   // the active project. Needs a TestRail plan/run link.
   const captureProject = projects.find((p) => (projectScope !== '' ? p.projectId === projectScope : p.id === activeProjectId));
   const canCapture = access.canManage && captureProject !== undefined;
+  // A fully backfilled date: reconstructed from result history (executed
+  // counts; Untested unknowable — shown "—", with a note above the table).
+  const dayBackfilled = rows.length > 0 && rows.every((r) => r.snapshot.backfilled === true);
 
   return (
     <section className="dr-section">
@@ -130,11 +136,44 @@ export function AssignedCasesTab({ lang, projects, members, projectScope, active
         ) : null}
       </div>
 
+      {access.canManage ? (
+        <details className="link-help">
+          <summary>{t(lang, 'performance.assignedCases.backfill')}</summary>
+          <p className="dr-summary">{t(lang, 'performance.assignedCases.backfillHelp')}</p>
+          <div className="dr-filter-bar">
+            <label>
+              {t(lang, 'performance.startDate')}
+              <input className="input" type="date" value={backfillFrom} onChange={(e) => setBackfillFrom(e.target.value)} />
+            </label>
+            <label>
+              {t(lang, 'performance.endDate')}
+              <input className="input" type="date" value={backfillTo} onChange={(e) => setBackfillTo(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              className="btn"
+              disabled={!canCapture || capture.backfillBusy || backfillFrom === '' || backfillTo === ''}
+              onClick={() => {
+                if (captureProject !== undefined) void capture.backfill(captureProject, backfillFrom, backfillTo);
+              }}
+            >
+              {capture.backfillBusy ? t(lang, 'performance.assignedCases.capturing') : t(lang, 'performance.assignedCases.backfillRun')}
+            </button>
+          </div>
+        </details>
+      ) : null}
+
       {capture.message === null ? null : (
         <p className={`data-controls-message ${capture.message.kind}`} role={capture.message.kind === 'error' ? 'alert' : 'status'}>
           {capture.message.text}
         </p>
       )}
+
+      {dayBackfilled ? (
+        <p className="dr-summary" role="note">
+          {t(lang, 'performance.assignedCases.backfilledNote')}
+        </p>
+      ) : null}
 
       {unlinked.length > 0 ? (
         <p className="dr-summary" role="note">
@@ -171,7 +210,7 @@ export function AssignedCasesTab({ lang, projects, members, projectScope, active
                   <td className="num">{formatInteger(snapshot.casesFailed, lang)}</td>
                   <td className="num">{formatInteger(snapshot.casesNotApplicable, lang)}</td>
                   <td className="num">{formatInteger(snapshot.casesRetest, lang)}</td>
-                  <td className="num">{formatInteger(snapshot.casesUntested, lang)}</td>
+                  <td className="num">{snapshot.backfilled === true ? '—' : formatInteger(snapshot.casesUntested, lang)}</td>
                   <td className="num">{formatInteger(snapshot.casesBlocked, lang)}</td>
                   <td className="num">{formatInteger(snapshot.casesCustom, lang)}</td>
                 </tr>
@@ -184,7 +223,7 @@ export function AssignedCasesTab({ lang, projects, members, projectScope, active
                 <td className="num">{formatInteger(totals.failed, lang)}</td>
                 <td className="num">{formatInteger(totals.notApplicable, lang)}</td>
                 <td className="num">{formatInteger(totals.retest, lang)}</td>
-                <td className="num">{formatInteger(totals.untested, lang)}</td>
+                <td className="num">{dayBackfilled ? '—' : formatInteger(totals.untested, lang)}</td>
                 <td className="num">{formatInteger(totals.blocked, lang)}</td>
                 <td className="num">{formatInteger(totals.custom, lang)}</td>
               </tr>
